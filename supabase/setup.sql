@@ -1,0 +1,561 @@
+-- Automatisch zusammengefügt aus supabase/migrations. Für die Einrichtung über den SQL-Editor von Supabase.
+-- Nicht von Hand ändern; neu erzeugen mit: cat supabase/migrations/*.sql > supabase/setup.sql
+
+-- Grundschema für den Prototyp "Zusatzarbeit freigeben".
+-- Jede fachliche Tabelle gehört zu genau einem Betrieb (betrieb_id) und ist per
+-- Row Level Security abgesichert. Status-Übergänge prüft der Anwendungscode
+-- (src/lib/domain/zustaende.ts); die Datenbank prüft nur gültige Werte.
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- ---------------------------------------------------------------------------
+-- Stammdaten
+-- ---------------------------------------------------------------------------
+
+create table public.betriebe (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  gewerk text not null check (gewerk in ('elektro', 'shk', 'sonstige')),
+  anschrift text,
+  telefon text,
+  email text,
+  logo_pfad text,
+  stundensatz_cent integer check (stundensatz_cent >= 0),
+  pflichtfelder jsonb not null default '{"taetigkeit": true, "stunden": true, "material_abfragen": true}'::jsonb,
+  aufbewahrung_tage integer not null default 730 check (aufbewahrung_tage between 30 and 3650),
+  erstellt_am timestamptz not null default now()
+);
+
+-- Büro-Nutzer (Login). id = auth.users.id
+create table public.nutzer (
+  id uuid primary key references auth.users (id) on delete cascade,
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  name text not null,
+  rolle text not null default 'buero' check (rolle in ('chef', 'buero')),
+  erstellt_am timestamptz not null default now()
+);
+create index on public.nutzer (betrieb_id);
+
+-- Liefert den Betrieb der angemeldeten Person. security definer, damit die
+-- RLS-Regel auf "nutzer" nicht rekursiv sich selbst abfragt.
+create or replace function public.aktueller_betrieb_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select n.betrieb_id from public.nutzer n where n.id = (select auth.uid())
+$$;
+revoke all on function public.aktueller_betrieb_id() from public;
+grant execute on function public.aktueller_betrieb_id() to authenticated;
+
+create table public.mitarbeiter (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  name text not null,
+  -- Handynummer im Format E.164 ohne Leerzeichen, z. B. +4915100000001.
+  telefon text not null unique,
+  stundensatz_cent integer check (stundensatz_cent >= 0),
+  aktiv boolean not null default true,
+  erstellt_am timestamptz not null default now()
+);
+create index on public.mitarbeiter (betrieb_id);
+
+create table public.kunden (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  name text not null,
+  ansprechpartner text,
+  telefon text,
+  email text,
+  anschrift text,
+  erstellt_am timestamptz not null default now()
+);
+create index on public.kunden (betrieb_id);
+
+create table public.baustellen (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  kunde_id uuid not null references public.kunden (id) on delete cascade,
+  bezeichnung text not null,
+  adresse text,
+  -- Weitere Namen, unter denen Monteure die Baustelle nennen ("bei Berger", "Lindenweg").
+  suchbegriffe text[] not null default '{}',
+  status text not null default 'aktiv' check (status in ('aktiv', 'abgeschlossen')),
+  erstellt_am timestamptz not null default now()
+);
+create index on public.baustellen (betrieb_id);
+create index on public.baustellen (kunde_id);
+
+create table public.materialliste (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  bezeichnung text not null,
+  einheit text not null,
+  preis_cent integer check (preis_cent >= 0),
+  erstellt_am timestamptz not null default now()
+);
+create index on public.materialliste (betrieb_id);
+
+-- ---------------------------------------------------------------------------
+-- Eingang
+-- ---------------------------------------------------------------------------
+
+create table public.nachrichten (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  mitarbeiter_id uuid references public.mitarbeiter (id) on delete set null,
+  richtung text not null check (richtung in ('eingang', 'ausgang')),
+  kanal text not null check (kanal in ('simulator', 'whatsapp')),
+  -- ID des Anbieters (WhatsApp-Nachrichten-ID bzw. Simulator-ID) für Dubletten-Erkennung.
+  anbieter_id text not null,
+  gegenstelle text not null,
+  typ text not null check (typ in ('text', 'sprache', 'bild')),
+  text text,
+  -- Ergebnis der Spracherkennung. Darf einmalig nachgetragen werden.
+  transkript text,
+  transkript_quelle text,
+  roh jsonb,
+  empfangen_am timestamptz not null default now(),
+  unique (kanal, anbieter_id)
+);
+create index on public.nachrichten (betrieb_id, empfangen_am desc);
+create index on public.nachrichten (mitarbeiter_id, empfangen_am desc);
+
+-- Originalnachrichten sind unveränderlich. Erlaubt ist nur, ein fehlendes
+-- Transkript einmal nachzutragen.
+create or replace function public.nachricht_unveraenderlich()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    -- Löschen nur über die Löschfunktion (setzt die Session-Variable).
+    if coalesce(current_setting('app.loeschen_erlaubt', true), '') <> 'ja' then
+      raise exception 'Originalnachrichten dürfen nicht gelöscht werden';
+    end if;
+    return old;
+  end if;
+  if new.text is distinct from old.text
+     or new.roh is distinct from old.roh
+     or new.typ is distinct from old.typ
+     or new.gegenstelle is distinct from old.gegenstelle
+     or new.empfangen_am is distinct from old.empfangen_am
+     or new.anbieter_id is distinct from old.anbieter_id
+     or new.richtung is distinct from old.richtung
+     or new.betrieb_id is distinct from old.betrieb_id
+     or (old.transkript is not null and new.transkript is distinct from old.transkript) then
+    raise exception 'Originalnachrichten sind unveränderlich';
+  end if;
+  return new;
+end;
+$$;
+create trigger nachrichten_unveraenderlich
+  before update or delete on public.nachrichten
+  for each row execute function public.nachricht_unveraenderlich();
+
+create table public.medien (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  nachricht_id uuid references public.nachrichten (id) on delete cascade,
+  art text not null check (art in ('foto', 'sprache', 'unterschrift', 'pdf', 'logo')),
+  speicher_pfad text not null,
+  mime text not null,
+  groesse_bytes integer,
+  standort_entfernt boolean not null default false,
+  erstellt_am timestamptz not null default now()
+);
+create index on public.medien (betrieb_id);
+create index on public.medien (nachricht_id);
+
+create table public.verarbeitung_jobs (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  nachricht_id uuid not null unique references public.nachrichten (id) on delete cascade,
+  gegenstelle text not null,
+  status text not null default 'offen' check (status in ('offen', 'laeuft', 'fertig', 'fehler')),
+  versuche integer not null default 0,
+  -- Fehlertext ohne Nachrichteninhalt.
+  fehler text,
+  erstellt_am timestamptz not null default now(),
+  gestartet_am timestamptz,
+  beendet_am timestamptz
+);
+create index on public.verarbeitung_jobs (gegenstelle, erstellt_am) where status in ('offen', 'laeuft', 'fehler');
+create index on public.verarbeitung_jobs (betrieb_id, status);
+
+-- Worauf der Bot bei diesem Monteur gerade eine Antwort erwartet.
+create table public.gespraeche (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  mitarbeiter_id uuid not null unique references public.mitarbeiter (id) on delete cascade,
+  zustand jsonb not null default '{}'::jsonb,
+  aktualisiert_am timestamptz not null default now()
+);
+create index on public.gespraeche (betrieb_id);
+
+-- ---------------------------------------------------------------------------
+-- Inhalt
+-- ---------------------------------------------------------------------------
+
+create table public.berichte (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  baustelle_id uuid not null references public.baustellen (id) on delete cascade,
+  mitarbeiter_id uuid references public.mitarbeiter (id) on delete set null,
+  art text not null check (art in ('regie', 'tages')),
+  datum date not null,
+  status text not null default 'entwurf'
+    check (status in ('entwurf', 'bestaetigt', 'unterschrieben', 'geprueft', 'uebergeben')),
+  version integer not null default 0,
+  taetigkeit text,
+  taetigkeit_quelle_id uuid references public.nachrichten (id) on delete set null,
+  taetigkeit_zitat text,
+  behinderung text,
+  behinderung_quelle_id uuid references public.nachrichten (id) on delete set null,
+  baustelle_quelle_id uuid references public.nachrichten (id) on delete set null,
+  material_keins boolean not null default false,
+  erstellt_am timestamptz not null default now(),
+  aktualisiert_am timestamptz not null default now()
+);
+create index on public.berichte (betrieb_id, status);
+create index on public.berichte (baustelle_id, datum);
+
+create table public.bericht_nachrichten (
+  bericht_id uuid not null references public.berichte (id) on delete cascade,
+  nachricht_id uuid not null references public.nachrichten (id) on delete cascade,
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  primary key (bericht_id, nachricht_id)
+);
+create index on public.bericht_nachrichten (betrieb_id);
+create index on public.bericht_nachrichten (nachricht_id);
+
+-- Unveränderliche Kopie jeder bestätigten Fassung eines Berichts.
+create table public.bericht_versionen (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  bericht_id uuid not null references public.berichte (id) on delete cascade,
+  version integer not null check (version >= 1),
+  inhalt jsonb not null,
+  -- SHA-256 über die kanonische JSON-Form von inhalt.
+  hash text not null,
+  erstellt_von text not null,
+  grund text not null,
+  erstellt_am timestamptz not null default now(),
+  unique (bericht_id, version)
+);
+create index on public.bericht_versionen (betrieb_id);
+
+create or replace function public.unveraenderlich()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' and coalesce(current_setting('app.loeschen_erlaubt', true), '') = 'ja' then
+    return old;
+  end if;
+  raise exception '% ist unveränderlich', tg_table_name;
+end;
+$$;
+create trigger bericht_versionen_unveraenderlich
+  before update or delete on public.bericht_versionen
+  for each row execute function public.unveraenderlich();
+
+create table public.zusatzarbeiten (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  baustelle_id uuid not null references public.baustellen (id) on delete cascade,
+  bericht_id uuid references public.berichte (id) on delete set null,
+  mitarbeiter_id uuid references public.mitarbeiter (id) on delete set null,
+  titel text not null,
+  grund text,
+  abrechnungsart text not null default 'nach_aufwand' check (abrechnungsart in ('nach_aufwand', 'pauschal')),
+  geschaetzte_stunden numeric(6, 2) check (geschaetzte_stunden >= 0),
+  geschaetztes_material text,
+  status text not null default 'entwurf' check (status in (
+    'entwurf', 'beim_kunden', 'freigegeben', 'abgelehnt', 'keine_antwort',
+    'erledigt', 'unterschrieben', 'abrechnungsbereit', 'uebergeben')),
+  -- true, wenn die Arbeit ohne vorherige Freigabe erledigt wurde. Wird nie zurückgesetzt.
+  ohne_vorherige_freigabe boolean not null default false,
+  quelle_nachricht_id uuid references public.nachrichten (id) on delete set null,
+  quelle_zitat text,
+  erstellt_am timestamptz not null default now(),
+  aktualisiert_am timestamptz not null default now()
+);
+create index on public.zusatzarbeiten (betrieb_id, status);
+create index on public.zusatzarbeiten (baustelle_id);
+
+create table public.freigaben (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  zusatzarbeit_id uuid not null references public.zusatzarbeiten (id) on delete cascade,
+  entscheidung text not null check (entscheidung in ('freigegeben', 'abgelehnt')),
+  name text not null,
+  kommentar text,
+  -- 'vorher' = vor Beginn der Arbeit, 'nachtraeglich' = nach Erledigung.
+  zeitpunkt_art text not null check (zeitpunkt_art in ('vorher', 'nachtraeglich')),
+  inhalt_hash text not null,
+  entschieden_am timestamptz not null default now()
+);
+create index on public.freigaben (betrieb_id);
+create index on public.freigaben (zusatzarbeit_id);
+create trigger freigaben_unveraenderlich
+  before update or delete on public.freigaben
+  for each row execute function public.unveraenderlich();
+
+create table public.stunden (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  bericht_id uuid not null references public.berichte (id) on delete cascade,
+  mitarbeiter_id uuid references public.mitarbeiter (id) on delete set null,
+  mitarbeiter_name text,
+  datum date not null,
+  von time,
+  bis time,
+  pause_minuten integer check (pause_minuten >= 0),
+  -- Vom Code berechnet, nie von der KI.
+  dauer_minuten integer not null check (dauer_minuten >= 0),
+  quelle_nachricht_id uuid references public.nachrichten (id) on delete set null,
+  quelle_zitat text,
+  unsicher boolean not null default false,
+  erstellt_am timestamptz not null default now()
+);
+create index on public.stunden (betrieb_id, datum);
+create index on public.stunden (bericht_id);
+
+create table public.material (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  bericht_id uuid not null references public.berichte (id) on delete cascade,
+  materialliste_id uuid references public.materialliste (id) on delete set null,
+  bezeichnung text not null,
+  menge numeric(10, 2) check (menge >= 0),
+  einheit text,
+  quelle_nachricht_id uuid references public.nachrichten (id) on delete set null,
+  quelle_zitat text,
+  unsicher boolean not null default false,
+  erstellt_am timestamptz not null default now()
+);
+create index on public.material (betrieb_id);
+create index on public.material (bericht_id);
+
+-- ---------------------------------------------------------------------------
+-- Abschluss
+-- ---------------------------------------------------------------------------
+
+create table public.unterschriften (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  bericht_id uuid not null references public.berichte (id) on delete cascade,
+  bericht_version integer not null,
+  version_hash text not null,
+  name text not null,
+  bild_pfad text,
+  unterschrieben_am timestamptz not null default now(),
+  foreign key (bericht_id, bericht_version) references public.bericht_versionen (bericht_id, version)
+);
+create index on public.unterschriften (betrieb_id);
+create index on public.unterschriften (bericht_id);
+create trigger unterschriften_unveraenderlich
+  before update or delete on public.unterschriften
+  for each row execute function public.unveraenderlich();
+
+create table public.kundenlinks (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  -- Nur der SHA-256-Hash des Tokens wird gespeichert.
+  token_hash text not null unique,
+  zweck text not null check (zweck in ('freigabe', 'unterschrift')),
+  zusatzarbeit_id uuid references public.zusatzarbeiten (id) on delete cascade,
+  bericht_id uuid references public.berichte (id) on delete cascade,
+  bericht_version integer,
+  gueltig_bis timestamptz not null,
+  widerrufen_am timestamptz,
+  zuletzt_geoeffnet_am timestamptz,
+  erstellt_am timestamptz not null default now(),
+  check ((zweck = 'freigabe' and zusatzarbeit_id is not null and bericht_id is null)
+      or (zweck = 'unterschrift' and bericht_id is not null and bericht_version is not null and zusatzarbeit_id is null))
+);
+create index on public.kundenlinks (betrieb_id);
+
+create table public.exporte (
+  id uuid primary key default gen_random_uuid(),
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  art text not null check (art in ('pdf', 'csv', 'hero_csv', 'rechnungsentwurf')),
+  bericht_ids uuid[] not null,
+  erstellt_von uuid references public.nutzer (id) on delete set null,
+  erstellt_am timestamptz not null default now()
+);
+create index on public.exporte (betrieb_id);
+
+create table public.ereignisse (
+  id bigint generated always as identity primary key,
+  betrieb_id uuid not null references public.betriebe (id) on delete cascade,
+  art text not null,
+  objekt_typ text not null,
+  objekt_id uuid not null,
+  -- Keine Nachrichteninhalte, nur Status und IDs.
+  daten jsonb not null default '{}'::jsonb,
+  akteur text not null,
+  zeitpunkt timestamptz not null default now()
+);
+create index on public.ereignisse (betrieb_id, zeitpunkt desc);
+create index on public.ereignisse (objekt_id);
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security: jede Tabelle nur für den eigenen Betrieb.
+-- Die Hintergrundverarbeitung nutzt den Service-Schlüssel und filtert im Code
+-- immer nach betrieb_id (src/lib/db/mandant.ts).
+-- ---------------------------------------------------------------------------
+
+alter table public.betriebe enable row level security;
+create policy betriebe_lesen on public.betriebe for select to authenticated
+  using (id = (select public.aktueller_betrieb_id()));
+create policy betriebe_aendern on public.betriebe for update to authenticated
+  using (id = (select public.aktueller_betrieb_id()))
+  with check (id = (select public.aktueller_betrieb_id()));
+
+alter table public.nutzer enable row level security;
+create policy nutzer_lesen on public.nutzer for select to authenticated
+  using (betrieb_id = (select public.aktueller_betrieb_id()));
+
+do $$
+declare
+  t text;
+begin
+  -- Voll bearbeitbare Tabellen
+  foreach t in array array[
+    'mitarbeiter', 'kunden', 'baustellen', 'materialliste', 'medien', 'gespraeche',
+    'berichte', 'bericht_nachrichten', 'zusatzarbeiten', 'stunden', 'material',
+    'kundenlinks', 'exporte'
+  ] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format(
+      'create policy %I on public.%I for all to authenticated
+         using (betrieb_id = (select public.aktueller_betrieb_id()))
+         with check (betrieb_id = (select public.aktueller_betrieb_id()))',
+      t || '_eigener_betrieb', t);
+  end loop;
+
+  -- Nur lesen und anlegen (Änderungen verhindern Trigger bzw. fehlende Regel)
+  foreach t in array array[
+    'nachrichten', 'bericht_versionen', 'freigaben', 'unterschriften', 'ereignisse', 'verarbeitung_jobs'
+  ] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format(
+      'create policy %I on public.%I for select to authenticated
+         using (betrieb_id = (select public.aktueller_betrieb_id()))',
+      t || '_lesen', t);
+  end loop;
+end;
+$$;
+
+-- Büro darf fehlgeschlagene Verarbeitungen erneut anstoßen.
+create policy verarbeitung_jobs_neu_starten on public.verarbeitung_jobs for update to authenticated
+  using (betrieb_id = (select public.aktueller_betrieb_id()))
+  with check (betrieb_id = (select public.aktueller_betrieb_id()));
+
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+revoke all on all tables in schema public from anon;
+
+-- Live-Aktualisierung der Büro-Ansicht
+alter publication supabase_realtime add table
+  public.nachrichten, public.berichte, public.verarbeitung_jobs, public.zusatzarbeiten,
+  public.stunden, public.material;
+
+-- Privater Speicher für Fotos, Sprachnachrichten, Unterschriften und PDFs.
+-- Pfad beginnt immer mit der betrieb_id.
+insert into storage.buckets (id, name, public) values ('medien', 'medien', false)
+  on conflict (id) do nothing;
+
+create policy medien_eigener_betrieb_lesen on storage.objects for select to authenticated
+  using (bucket_id = 'medien' and (storage.foldername(name))[1] = (select public.aktueller_betrieb_id())::text);
+-- Holt den nächsten Verarbeitungsauftrag und sperrt ihn.
+-- Reihenfolge pro Absender: Ein Auftrag kommt erst dran, wenn kein älterer
+-- Auftrag desselben Absenders offen, in Arbeit oder fehlgeschlagen ist.
+-- Aufträge, die seit über 2 Minuten "laufen", gelten als abgebrochen.
+create or replace function public.naechsten_job_holen()
+returns setof public.verarbeitung_jobs
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  j public.verarbeitung_jobs;
+begin
+  select * into j
+  from public.verarbeitung_jobs v
+  where (v.status = 'offen'
+         or (v.status = 'laeuft' and v.gestartet_am < now() - interval '2 minutes'))
+    and v.versuche < 5
+    and not exists (
+      select 1 from public.verarbeitung_jobs frueher
+      where frueher.gegenstelle = v.gegenstelle
+        and frueher.erstellt_am < v.erstellt_am
+        and frueher.status in ('offen', 'laeuft', 'fehler')
+    )
+  order by v.erstellt_am
+  limit 1
+  for update skip locked;
+
+  if not found then
+    return;
+  end if;
+
+  update public.verarbeitung_jobs
+     set status = 'laeuft', gestartet_am = now(), versuche = versuche + 1, fehler = null
+   where id = j.id
+  returning * into j;
+  return next j;
+end;
+$$;
+
+revoke all on function public.naechsten_job_holen() from public, anon, authenticated;
+grant execute on function public.naechsten_job_holen() to service_role;
+
+-- Löschfunktion: entfernt einen Kunden mit allen Baustellen, Nachrichten und
+-- Berichten. Hebt dafür kurz den Schutz der unveränderlichen Tabellen auf.
+create or replace function public.kunde_loeschen(p_kunde_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_betrieb uuid := public.aktueller_betrieb_id();
+begin
+  if v_betrieb is null
+     or not exists (select 1 from public.kunden where id = p_kunde_id and betrieb_id = v_betrieb) then
+    raise exception 'Kunde nicht gefunden';
+  end if;
+  perform set_config('app.loeschen_erlaubt', 'ja', true);
+  delete from public.nachrichten n
+   using public.bericht_nachrichten bn, public.berichte b, public.baustellen s
+   where bn.nachricht_id = n.id and bn.bericht_id = b.id and b.baustelle_id = s.id
+     and s.kunde_id = p_kunde_id and n.betrieb_id = v_betrieb;
+  delete from public.kunden where id = p_kunde_id and betrieb_id = v_betrieb;
+  insert into public.ereignisse (betrieb_id, art, objekt_typ, objekt_id, akteur)
+  values (v_betrieb, 'geloescht', 'kunde', p_kunde_id, 'buero');
+end;
+$$;
+revoke all on function public.kunde_loeschen(uuid) from public, anon;
+grant execute on function public.kunde_loeschen(uuid) to authenticated;
+
+-- Löscht einen ganzen Betrieb (nur für Demo-Zurücksetzen, nur Service-Schlüssel).
+create or replace function public.betrieb_loeschen(p_betrieb_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform set_config('app.loeschen_erlaubt', 'ja', true);
+  delete from public.betriebe where id = p_betrieb_id;
+end;
+$$;
+revoke all on function public.betrieb_loeschen(uuid) from public, anon, authenticated;
+grant execute on function public.betrieb_loeschen(uuid) to service_role;

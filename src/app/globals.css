@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+/*
+ * Gestaltung: Durchschreibeblock. Papier, Tinte, Formularlinien.
+ * Signalfarbe (Orange) nur für Dinge, die eine Entscheidung brauchen.
+ */
+@theme {
+  --color-papier: #f3efe5;
+  --color-blatt: #fffdf8;
+  --color-tinte: #1b232d;
+  --color-tinte-2: #4b5664;
+  --color-tinte-3: #6f7a87;
+  --color-linie: #cdd5de;
+  --color-linie-stark: #9aa6b3;
+  --color-durchschlag: #1d4f91;
+  --color-durchschlag-hell: #e7eef8;
+  --color-signal: #c2410c;
+  --color-signal-hell: #fdeee5;
+  --color-ok: #2c6e31;
+  --color-ok-hell: #e8f3e8;
+  --color-warnung: #8a5a00;
+  --color-warnung-hell: #fbf2dc;
+  --color-fehler: #a61b1b;
+  --color-fehler-hell: #fbe9e9;
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-papier);
+  color: var(--color-tinte);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-durchschlag);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* Ein Blatt aus dem Block: dicke Kopfkante, feine Linien */
+  .blatt {
+    background: var(--color-blatt);
+    border: 1px solid var(--color-linie);
+    border-top: 4px solid var(--color-tinte);
+    border-radius: 2px;
+  }
+  .blatt-signal {
+    border-top-color: var(--color-signal);
+  }
+  .feldname {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-tinte-3);
+  }
+  .zeile {
+    border-bottom: 1px solid var(--color-linie);
+  }
+  .zahl {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .knopf {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    padding: 0 1.25rem;
+    border-radius: 3px;
+    font-weight: 600;
+    border: 2px solid var(--color-tinte);
+    background: var(--color-blatt);
+    color: var(--color-tinte);
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .knopf:hover {
+    background: var(--color-durchschlag-hell);
+  }
+  .knopf:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .knopf-haupt {
+    background: var(--color-tinte);
+    color: var(--color-blatt);
+  }
+  .knopf-haupt:hover {
+    background: #2c3847;
+  }
+  .knopf-signal {
+    background: var(--color-signal);
+    border-color: var(--color-signal);
+    color: #fff;
+  }
+  .knopf-signal:hover {
+    background: #a8380a;
+  }
+  .stempel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.1rem 0.5rem;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .eingabe {
+    width: 100%;
+    min-height: 48px;
+    padding: 0.6rem 0.75rem;
+    border: 1.5px solid var(--color-linie-stark);
+    border-radius: 3px;
+    background: #fff;
+    color: var(--color-tinte);
+  }
+  .eingabe:focus {
+    border-color: var(--color-durchschlag);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--color-durchschlag-hell);
+  }
+  /* Markierte Fundstelle in der Originalnachricht */
+  mark.quelle {
+    background: #fff1a8;
+    color: inherit;
+    padding: 0 1px;
+    border-bottom: 2px solid #d9b800;
+  }
+  mark.quelle-aktiv {
+    background: #ffd84d;
+  }
+}
