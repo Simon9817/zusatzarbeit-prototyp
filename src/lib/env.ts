@@ -16,7 +16,11 @@ function standardAdresse(): string {
 const EnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(10),
-  SUPABASE_SECRET_KEY: z.string().min(10),
+  // Häufiger Einrichtungsfehler: Publishable key statt Secret key eingefügt.
+  SUPABASE_SECRET_KEY: z
+    .string()
+    .min(10)
+    .refine((v) => !v.startsWith("sb_publishable_"), "Publishable key statt Secret key eingetragen"),
   APP_URL: z.preprocess(
     (v) => (typeof v === "string" && v.trim().length > 0 ? v.trim() : standardAdresse()),
     z.string().url(),
@@ -41,7 +45,7 @@ export function env(): Env {
   if (!cache) {
     const ergebnis = EnvSchema.safeParse(process.env);
     if (!ergebnis.success) {
-      const felder = ergebnis.error.issues.map((i) => i.path.join(".")).join(", ");
+      const felder = ergebnis.error.issues.map((i) => `${i.path.join(".")} (${i.message})`).join(", ");
       throw new Error(`Umgebungsvariablen fehlen oder sind ungültig: ${felder}. Siehe .env.example`);
     }
     const daten = ergebnis.data;
