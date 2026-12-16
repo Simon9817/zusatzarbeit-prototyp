@@ -29,6 +29,14 @@ export const VORLAGEN: Record<"elektro" | "shk", Vorlage[]> = {
       sprache: true,
       text: "Ja also bei der Praxis Yilmaz am Empfang zwei Steckdosen gesetzt, war von acht bis zehn, zwei Schuko-Steckdosen und fünf Meter NYM 3x1,5.",
     },
+    {
+      titel: "Tagesbericht mit Behinderung",
+      text: "Tagesbericht Treppenhaus Bergmann: Leuchten im EG und 1. OG montiert laut Auftrag, 7 bis 15:30, 30 Min Pause, kein Material. Behinderung: Gerüst im 2. OG war noch nicht abgebaut.",
+    },
+    { titel: "Was fehlt noch?", text: "was fehlt noch?" },
+    { titel: "Zeig mir heute", text: "zeig mir heute" },
+    { titel: "Letzten Eintrag ändern", text: "letzten Eintrag ändern" },
+    { titel: "Änderung", text: "es war bis 16 Uhr" },
     { titel: "Ohne Bezug", text: "Weißt du wie Bayern gespielt hat?" },
   ],
   shk: [
@@ -44,5 +52,16 @@ export const VORLAGEN: Record<"elektro" | "shk", Vorlage[]> = {
     },
     { titel: "Was fehlt?", text: "was fehlt noch" },
     { titel: "Bestätigen", text: "ja" },
+    {
+      titel: "Rohrschaden ohne Freigabe",
+      text: "Notfall bei Kessler: Rohrbruch an der Heizungsleitung im Keller, sofort abgesperrt und repariert, Kunde war nicht da. 10 bis 11:30, 1 Pressfitting Kupplung 15 mm und 1 m Kupferrohr 15 mm.",
+    },
+    {
+      titel: "Tagesbericht mit Behinderung",
+      text: "Tagesbericht Kessler Heizungstausch: neuen Kessel gesetzt wie geplant, mit Lena, 7 bis 16 Uhr, 45 Min Pause, kein Material. Behinderung: Schornsteinfeger kam nicht zum Termin.",
+    },
+    { titel: "Zeig mir heute", text: "zeig mir heute" },
+    { titel: "Letzten Eintrag ändern", text: "letzten Eintrag ändern" },
+    { titel: "Änderung", text: "es war bis 16:30" },
   ],
 };

@@ -43,6 +43,8 @@ const ZustandSchema = z.object({
       z.object({ art: z.literal("bestaetigung"), berichtId: z.string() }),
       z.object({ art: z.literal("angabe"), feld: z.enum(["taetigkeit", "stunden", "material"]), berichtId: z.string() }),
       z.object({ art: z.literal("zusatz"), zusatzId: z.string() }),
+      /** „Letzten Eintrag ändern“: der Bot hat den letzten Bericht gezeigt und wartet auf die Änderung. */
+      z.object({ art: z.literal("aenderung"), berichtId: z.string() }),
       z.object({
         art: z.literal("baustelle"),
         optionen: z.array(z.string()),
@@ -165,6 +167,13 @@ export async function nachrichtVerarbeiten(db: SupabaseClient, nachrichtId: stri
     }
   }
 
+  // 2c. Änderung am letzten Eintrag: „ja“/„nein“ heißt, es bleibt wie es ist.
+  if (erwartet?.art === "aenderung" && (istZustimmung(k.nachricht.text) || /^\s*(nein|passt|nichts|doch nicht|abbrechen)\b/i.test(k.nachricht.text))) {
+    k.zustand.erwartet = null;
+    k.antworten.push(T.aenderungAbgebrochen);
+    return abschliessen(k);
+  }
+
   // 3. Auswahl der Baustelle aus Vorschlägen
   if (erwartet?.art === "baustelle") {
     const wahl = await baustellenWahl(k, erwartet.optionen, k.nachricht.text);
@@ -203,6 +212,9 @@ export async function nachrichtVerarbeiten(db: SupabaseClient, nachrichtId: stri
       break;
     case "frage_heute":
       await zeigeHeute(k);
+      break;
+    case "letzten_aendern":
+      await letztenZeigen(k);
       break;
     case "korrektur": {
       const ez = k.zustand.erwartet;
@@ -476,6 +488,8 @@ async function kiEingabe(k: Kontext): Promise<KiEingabe> {
     erwartetText =
       e.art === "bestaetigung"
         ? "Bestätigung oder Korrektur der Zusammenfassung"
+        : e.art === "aenderung"
+        ? "Korrektur am gezeigten letzten Bericht (Absicht korrektur)"
         : { taetigkeit: "Tätigkeit", stunden: "Arbeitszeit", material: "Material oder 'kein Material'" }[e.feld];
   }
   return {
@@ -490,7 +504,7 @@ async function kiEingabe(k: Kontext): Promise<KiEingabe> {
 
 async function aktuellerBerichtId(k: Kontext): Promise<string | null> {
   const e = k.zustand.erwartet;
-  if (e && (e.art === "angabe" || e.art === "bestaetigung")) return e.berichtId;
+  if (e && (e.art === "angabe" || e.art === "bestaetigung" || e.art === "aenderung")) return e.berichtId;
   const { data } = await k.db
     .from("berichte")
     .select("id")
@@ -517,6 +531,33 @@ async function wasFehlt(k: Kontext) {
   }
   k.zustand.erwartet = { art: "angabe", feld: fehlt[0], berichtId: id };
   k.antworten.push(T.frage[fehlt[0]]);
+}
+
+/** „Letzten Eintrag ändern“: zeigt den letzten Bericht des Monteurs (bis 14 Tage zurück) und fragt, was anders ist. */
+async function letztenZeigen(k: Kontext) {
+  const seit = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+  const { data } = await k.db
+    .from("berichte")
+    .select("id")
+    .eq("betrieb_id", k.betrieb.id)
+    .eq("mitarbeiter_id", k.mitarbeiter.id)
+    .gte("datum", seit)
+    .order("aktualisiert_am", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data) {
+    k.antworten.push(T.keinLetzterEintrag);
+    return;
+  }
+  const bericht = await ladeBericht(k.db, k.betrieb.id, data.id);
+  const name = (await baustellenNamen(k, [bericht.baustelle_id]))[0];
+  const text = zusammenfassungText(bericht, name, await ladePositionen(k.db, k.betrieb.id, data.id));
+  if (bericht.status === "uebergeben") {
+    k.antworten.push(`${text}\n\n${T.schonUebergeben}`);
+    return;
+  }
+  k.zustand.erwartet = { art: "aenderung", berichtId: data.id };
+  k.antworten.push(`${T.letzterEintrag}\n${text}\n\n${T.wasAendern}`);
 }
 
 async function zeigeHeute(k: Kontext) {

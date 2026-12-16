@@ -49,7 +49,7 @@ export type PdfDaten = {
 function Regiebericht({ d }: { d: PdfDaten }) {
   const i = d.inhalt;
   return (
-    <Document title={`Regiebericht ${i.kunde} ${datumDeutsch(i.datum)}`} author={i.betrieb} language="de">
+    <Document title={`${i.art === "tages" ? "Tagesbericht" : "Regiebericht"} ${i.kunde} ${datumDeutsch(i.datum)}`} author={i.betrieb} language="de">
       <Page size="A4" style={s.seite}>
         <View style={s.kopf}>
           <View>

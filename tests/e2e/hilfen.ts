@@ -14,7 +14,7 @@ export async function anmelden(page: Page, gewerk: "elektro" | "shk" = "elektro"
 }
 
 export function demoZuruecksetzen() {
-  execSync("npx tsx scripts/seed.ts", { stdio: "ignore" });
+  execSync("npx tsx --conditions=react-server scripts/seed.ts", { stdio: "ignore" });
 }
 
 /** Schickt eine Nachricht im Simulator und wartet auf die Antwort des Bots. */

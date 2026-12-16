@@ -20,7 +20,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
   const pdf = await regieberichtPdf(daten);
   const v = { betrieb_id: b.betrieb_id as string };
   await db.from("exporte").insert({ betrieb_id: v.betrieb_id, art: "pdf", bericht_ids: [id], erstellt_von: auth.user.id });
-  const name = `Regiebericht_${inhalt.kunde.replace(/[^A-Za-z0-9äöüÄÖÜß]+/g, "_")}_${datumDeutsch(inhalt.datum)}.pdf`;
+  const name = `${inhalt.art === "tages" ? "Tagesbericht" : "Regiebericht"}_${inhalt.kunde.replace(/[^A-Za-z0-9äöüÄÖÜß]+/g, "_")}_${datumDeutsch(inhalt.datum)}.pdf`;
   return new Response(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",

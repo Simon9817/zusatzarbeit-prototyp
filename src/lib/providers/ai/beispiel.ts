@@ -179,7 +179,9 @@ export function werteAus(e: KiEingabe): KiAuswertung {
 
   if (text.length < 2) return { ...leer, absicht: "unverstaendlich", unklar: "Nachricht ist leer" };
   if (/was fehlt/i.test(text)) return { ...leer, absicht: "frage_was_fehlt" };
-  if (/(zeig|was hab ich) .*heute/i.test(text)) return { ...leer, absicht: "frage_heute" };
+  if (/(zeig|was hab ich).*heute/i.test(text)) return { ...leer, absicht: "frage_heute" };
+  if (/letzte[nrs]?\s+(eintrag|bericht|nachricht)\b.*(ändern|aendern|korrigieren|falsch)|(ändern|korrigieren)\s+.*letzte[nrs]?\s+(eintrag|bericht)/i.test(text))
+    return { ...leer, absicht: "letzten_aendern" };
 
   // Korrektur: "es waren 20 Meter, nicht 18"
   const korr = new RegExp(`(?:es waren|doch|sind)?\\s*(${ZAHL})\\s*(m|meter|stück|stunden)?\\s*,?\\s*nicht\\s+(${ZAHL})`, "i").exec(text);
@@ -206,6 +208,31 @@ export function werteAus(e: KiEingabe): KiAuswertung {
     };
   }
 
+  // Zeitkorrektur zu einem offenen oder gezeigten Bericht: "es war bis 16 Uhr", "von 8 bis 12"
+  if (e.offenerEntwurf) {
+    const zk = new RegExp(`^\\s*(?:es war(?:en)?|war|doch|nur|nein,?)?\\s*(?:(?:von|ab)\\s+(${ZAHL})(?:[:.](\\d{2}))?\\s*(?:uhr)?\\s*)?bis\\s+(${ZAHL})(?:[:.](\\d{2}))?\\s*(?:uhr)?\\s*[.!]?\\s*$`, "i").exec(text);
+    if (zk) {
+      return {
+        ...leer,
+        absicht: "korrektur",
+        korrekturen: [
+          {
+            feld: "stunden",
+            bezeichnung: null,
+            neue_menge: null,
+            neue_einheit: null,
+            neuer_text: null,
+            neu_von: zk[1] ? uhrzeit(zk[1], zk[2], false) : null,
+            neu_bis: uhrzeit(zk[3], zk[4], false),
+            neu_dauer_stunden: null,
+            entfernen: false,
+            zitat: text,
+          },
+        ],
+      };
+    }
+  }
+
   const baustelle = findeBaustelle(text, e);
   // Zwei Baustellen in einer Nachricht: in Abschnitte je Baustelle teilen.
   if (baustelle.ids.length >= 2) {
@@ -228,7 +255,9 @@ export function werteAus(e: KiEingabe): KiAuswertung {
   const material = findeMaterial(text);
   const keinMaterial = /kein(?:en)?\s+material|nix verbaut|nichts verbaut|ohne material/i.test(text);
   const taetigkeitSatz = saetze(text).find((s) => TAETIGKEIT_VERBEN.test(s.text) && !/^\s*(\d|kein)/i.test(s.text));
-  const behinderungSatz = saetze(text).find((s) => /(konnte(?:n)? nicht|gewartet|warten müssen|nicht fertig|kein zugang|behindert)/i.test(s.text));
+  const behinderungSatz = saetze(text).find((s) =>
+    /(behinderung\s*:|konnte(?:n)? nicht|gewartet|warten müssen|nicht fertig|noch nicht (?:abgebaut|da|geliefert)|kam (?:nicht|erst)|kein zugang|abgeschaltet|behindert)/i.test(s.text),
+  );
   const vorherSatz = saetze(text).find((s) => ZUSATZ_VORHER.test(s.text));
   // Partizip im "muss ... werden"-Satz heißt nicht, dass die Arbeit schon gemacht ist.
   const schonErledigt = /schon erledigt|bereits (?:gemacht|erledigt)/i.test(text) || ERLEDIGT.test(vorherSatz ? text.replace(vorherSatz.text, "") : text);
@@ -262,7 +291,7 @@ export function werteAus(e: KiEingabe): KiAuswertung {
   const vorgang: KiVorgang = {
     baustelle_hinweis: baustelle.hinweis,
     baustelle_kandidaten: baustelle.ids,
-    art: vorherNochOffen ? "zusatzarbeit_vorher" : e.erwartet ? "regie" : "regie",
+    art: vorherNochOffen ? "zusatzarbeit_vorher" : /tagesbericht|laut auftrag|wie geplant/i.test(text) || (behinderungSatz && !zusatz) ? "tages" : "regie",
     taetigkeit: taetigkeitSatz && !vorherNochOffen
       ? (() => {
           // Nur die Beschreibung, ohne angehängte Zeiten und Mengen ("…, 8 bis 12 Uhr, 1 FI …").
@@ -277,7 +306,7 @@ export function werteAus(e: KiEingabe): KiAuswertung {
     material: vorherNochOffen ? [] : material,
     kein_material: keinMaterial,
     zusatzarbeit: zusatz,
-    behinderung: behinderungSatz ? { text: behinderungSatz.text, zitat: behinderungSatz.text } : null,
+    behinderung: behinderungSatz ? { text: behinderungSatz.text.replace(/^\s*behinderung\s*:\s*/i, ""), zitat: behinderungSatz.text } : null,
   };
   return { absicht: vorherNochOffen ? "zusatzarbeit_vorher" : "bericht", vorgaenge: [vorgang], korrekturen: [], unklar: null };
 }

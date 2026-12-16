@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { verlaufAnlegen } from "./verlauf";
 
 /**
  * Erfundene Demo-Daten. Keine echten Personen oder Firmen.
@@ -16,8 +17,8 @@ export const DEMO = {
     },
     login: { email: "buero@elektro-kraemer.test", passwort: "Demo-Elektro-2026!", name: "Sandra Krämer", rolle: "chef" },
     mitarbeiter: [
-      { name: "Tobias Wenzel", telefon: "+4915100000001", stundensatz_cent: 6800 },
-      { name: "Kevin Brandt", telefon: "+4915100000002", stundensatz_cent: 5800 },
+      { name: "Tobias Wenzel", telefon: "+4915100000001", stundensatz_cent: 6800, personalnummer: "101" },
+      { name: "Kevin Brandt", telefon: "+4915100000002", stundensatz_cent: 5800, personalnummer: "102" },
     ],
     kunden: [
       {
@@ -35,7 +36,7 @@ export const DEMO = {
         telefon: "0561 000 102",
         anschrift: "Gartenstraße 3, 34125 Kassel",
         baustellen: [
-          { bezeichnung: "Treppenhaus Gartenstraße 3", adresse: "Gartenstraße 3, 34125 Kassel", suchbegriffe: ["Bergmann", "Gartenstraße", "Treppenhaus"] },
+          { bezeichnung: "Treppenhaus Gartenstraße 3", adresse: "Gartenstraße 3, 34125 Kassel", suchbegriffe: ["Bergmann", "Gartenstraße", "Treppenhaus"], auftragsnummer: "E-26-031" },
           { bezeichnung: "Wohnung 2. OG links, Gartenstraße 3", adresse: "Gartenstraße 3, 34125 Kassel", suchbegriffe: ["Bergmann", "Gartenstraße"] },
         ],
       },
@@ -67,8 +68,8 @@ export const DEMO = {
     },
     login: { email: "buero@sommer-haustechnik.test", passwort: "Demo-SHK-2026!", name: "Martin Sommer", rolle: "chef" },
     mitarbeiter: [
-      { name: "Jonas Petrov", telefon: "+4915100000011", stundensatz_cent: 7200 },
-      { name: "Lena Hoffmann", telefon: "+4915100000012", stundensatz_cent: 6200 },
+      { name: "Jonas Petrov", telefon: "+4915100000011", stundensatz_cent: 7200, personalnummer: "201" },
+      { name: "Lena Hoffmann", telefon: "+4915100000012", stundensatz_cent: 6200, personalnummer: "202" },
     ],
     kunden: [
       {
@@ -76,14 +77,14 @@ export const DEMO = {
         ansprechpartner: "Klaus Neumann",
         telefon: "0551 000 201",
         anschrift: "Am Hang 7, 37077 Göttingen",
-        baustellen: [{ bezeichnung: "Badsanierung", adresse: "Am Hang 7, 37077 Göttingen", suchbegriffe: ["Neumann", "Am Hang"] }],
+        baustellen: [{ bezeichnung: "Badsanierung", adresse: "Am Hang 7, 37077 Göttingen", suchbegriffe: ["Neumann", "Am Hang", "Bad"], auftragsnummer: "A-2026-112" }],
       },
       {
         name: "Wohnbau Kessler",
         ansprechpartner: "Frau Kessler",
         telefon: "0551 000 202",
         anschrift: "Ahornweg 2, 37075 Göttingen",
-        baustellen: [{ bezeichnung: "Heizungstausch", adresse: "Ahornweg 2, 37075 Göttingen", suchbegriffe: ["Kessler", "Ahornweg"] }],
+        baustellen: [{ bezeichnung: "Heizungstausch", adresse: "Ahornweg 2, 37075 Göttingen", suchbegriffe: ["Kessler", "Ahornweg", "Heizung"], auftragsnummer: "A-2026-118" }],
       },
     ],
     materialliste: [
@@ -91,6 +92,9 @@ export const DEMO = {
       { bezeichnung: "Pressfitting Bogen 15 mm", einheit: "Stück", preis_cent: 480 },
       { bezeichnung: "Eckventil 1/2\"", einheit: "Stück", preis_cent: 1290 },
       { bezeichnung: "Kugelhahn 3/4\"", einheit: "Stück", preis_cent: 1890 },
+      { bezeichnung: "Mehrschichtverbundrohr 16 mm", einheit: "m", preis_cent: 420 },
+      { bezeichnung: "Pressfitting Kupplung 15 mm", einheit: "Stück", preis_cent: 390 },
+      { bezeichnung: "Rohrschelle 15 mm", einheit: "Stück", preis_cent: 85 },
     ],
   },
 } as const;
@@ -98,7 +102,7 @@ export const DEMO = {
 type Ergebnis = { betriebe: Record<"elektro" | "shk", string> };
 
 /** Löscht die Demo-Betriebe vollständig und legt sie neu an. */
-export async function demoZuruecksetzen(db: SupabaseClient): Promise<Ergebnis> {
+export async function demoZuruecksetzen(db: SupabaseClient, optionen: { verlauf?: boolean } = {}): Promise<Ergebnis> {
   const ids = {} as Record<"elektro" | "shk", string>;
   for (const schluessel of ["elektro", "shk"] as const) {
     const d: (typeof DEMO)["elektro"] | (typeof DEMO)["shk"] = DEMO[schluessel];
@@ -135,6 +139,8 @@ export async function demoZuruecksetzen(db: SupabaseClient): Promise<Ergebnis> {
         .from("baustellen")
         .insert(baustellen.map((b) => ({ ...b, suchbegriffe: [...b.suchbegriffe], kunde_id: kd!.id, betrieb_id: betrieb.id })));
     }
+    // Erfundener Verlauf der letzten zwei Wochen (für die Vorführung)
+    if (optionen.verlauf !== false) await verlaufAnlegen(db, betrieb.id, schluessel);
   }
   return { betriebe: ids };
 }

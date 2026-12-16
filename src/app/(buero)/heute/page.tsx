@@ -7,6 +7,9 @@ import { BerichtStempel, OhneFreigabe, ZusatzStempel } from "@/components/status
 import { LeerZustand } from "@/components/leer";
 import { datumDeutsch, minutenAlsText, seit } from "@/lib/domain/zeit";
 import type { BerichtStatus, ZusatzarbeitStatus } from "@/lib/domain/zustaende";
+import { after } from "next/server";
+import { adminDb } from "@/lib/db/admin";
+import { aufbewahrungAnwenden } from "@/lib/buero/loeschen";
 import { auftragNeuStarten } from "../aktionen";
 
 export const metadata: Metadata = { title: "Heute" };
@@ -38,6 +41,8 @@ export default async function Heute() {
   const s = await sitzung();
   const db = await nutzerDb();
   const e = env();
+  // Aufbewahrungsfrist nebenbei anwenden (nach dem Ausliefern der Seite).
+  after(() => aufbewahrungAnwenden(adminDb(), s.betriebId).catch(() => console.error("Aufbewahrung fehlgeschlagen")));
   const [{ data: berichte }, { data: fehler }, { data: zusatz }] = await Promise.all([
     db
       .from("berichte")

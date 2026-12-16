@@ -33,6 +33,11 @@ export const T = {
   nichtsOffen: "Bei dir ist heute nichts offen.",
   nichtsFehlt: "Es fehlt nichts. Der Bericht ist gespeichert.",
   nurNochBestaetigen: "Es fehlt nur noch deine Bestätigung. Antworte mit „ja“, wenn alles stimmt.",
+  letzterEintrag: "Dein letzter Eintrag:",
+  wasAendern: "Was soll ich ändern? Zum Beispiel „Stunden 7 bis 15 Uhr“ oder „Material 20 m statt 18 m“. Mit „nein“ bleibt alles, wie es ist.",
+  aenderungAbgebrochen: "Okay, der Eintrag bleibt, wie er ist.",
+  keinLetzterEintrag: "Ich finde in den letzten 14 Tagen keinen Eintrag von dir.",
+  schonUebergeben: "Dieser Bericht ist schon an die Abrechnung übergeben. Änderungen bitte über das Büro.",
   heuteLeer: "Heute hast du noch nichts gemeldet.",
   zusatzFrage: "Passt das? Antworte mit „ja“, dann bekommst du den Freigabe-Link für den Kunden. Oder schreib, was anders ist.",
   zusatzLink: (kunde: string, url: string) =>

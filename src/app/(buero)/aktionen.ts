@@ -49,6 +49,7 @@ export async function auftragNeuStarten(jobId: string) {
   if (error) throw new Error("Neustart nicht möglich");
   after(() => auftraegeAbarbeiten(adminDb()));
   revalidatePath("/heute");
+  revalidatePath("/eingang");
 }
 
 export type LinkErgebnis = { fehler: string | null; url?: string };

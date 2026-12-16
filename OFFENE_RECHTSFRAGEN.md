@@ -41,3 +41,9 @@ Folgende Punkte muss eine Anwältin oder ein Anwalt (IT-/Datenschutzrecht, Baure
 
 ## Aufbewahrung
 - Handels- und steuerrechtliche Aufbewahrungspflichten (§ 257 HGB, § 147 AO) gegenüber Löschpflichten nach DSGVO: Welche Fristen gelten für Regieberichte, Originalnachrichten, Fotos?
+- Die App löscht nach einer einstellbaren Frist automatisch (Standard 730 Tage) und erlaubt das Löschen je Kunde und Baustelle. Welche Frist ist zulässig bzw. nötig, und darf ein Kunde mit offenen Aufbewahrungspflichten überhaupt vollständig gelöscht werden?
+
+## Rechnungsentwurf und Export
+- Der Rechnungsentwurf ist ausdrücklich keine Rechnung (ohne Umsatzsteuer, Rechnungsnummer und Pflichtangaben nach § 14 UStG). Reicht die Kennzeichnung „Entwurf, keine Rechnung“, damit er nicht versehentlich als Rechnung verschickt wird?
+- Die Stunden-CSV kann an Lohnbüro oder Steuerberatung gehen: Ist das eine Übermittlung von Mitarbeiterdaten, die eine eigene Rechtsgrundlage oder Vereinbarung braucht?
+- Eignet sich die Erfassung per Nachricht als Arbeitszeiterfassung im Sinne der Rechtsprechung zur Pflicht zur Zeiterfassung, oder ist sie nur ein Leistungsnachweis gegenüber dem Kunden?

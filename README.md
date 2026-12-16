@@ -5,20 +5,20 @@ Kern: **Zusatzarbeit freigeben lassen → dokumentieren → unterschreiben → a
 
 „Regiebuch“ ist ein Arbeitsname. Alle Daten in diesem Projekt sind erfunden.
 
-## Stand: Etappe 3 (Freigabe, Kundenlink, Unterschrift, Versionen)
+## Stand: Etappe 4 (Breite: Büro-Ansichten, Export, Einstellungen, Tagesbericht, SHK)
 
 | Funktioniert | Platzhalter / folgt |
 |---|---|
-| Monteur meldet Zusatzarbeit vor Beginn, bestätigt den Entwurf, bekommt einen Freigabe-Link für den Kunden | Stunden-Wochenansicht, Suche, Export CSV/HERO, Rechnungsentwurf (Etappe 4) |
-| Kunde gibt auf dem Handy frei oder lehnt ab (ohne Konto, Sie-Form); Monteur erfährt es sofort im Chat | Einstellungen: Firmendaten, Logo, Mitarbeiter, Sätze, Materialliste, Pflichtfelder (Etappe 4) |
-| Regiebericht wird mit der Zusatzarbeit verknüpft. Ohne Freigabe vor Beginn: dauerhaft „ohne vorherige Freigabe“ | Tagesbericht-Ablauf und SHK-Fälle in der Breite (Etappe 4) |
-| Unterschrift-Link nach Bestätigung durch den Monteur; Unterschrift gilt genau für eine Berichtsversion (Prüfsumme, Name, Zeit) | Demo-Modus mit geteiltem Bildschirm, Testsatz mit 30 Nachrichten (Etappe 5) |
-| Änderung nach Unterschrift (Monteur per Nachricht oder Büro) erzeugt neue Version, alter Link wird ungültig, neue Unterschrift nötig | Automatische Erinnerung, wenn der Kunde nicht antwortet (heute: Büro markiert „Kunde antwortet nicht“) |
-| Büro: Bericht bearbeiten neben den Originalnachrichten, Grund ist Pflicht; Versionsliste mit Unterschieden | Löschfunktion je Kunde/Baustelle in der Oberfläche, einstellbare Aufbewahrung (Etappe 4) |
-| Heute: fehlende Freigabe, ohne vorherige Freigabe, fehlende Unterschrift, zu prüfen, abrechnungsbereit | WhatsApp (Etappe 6) |
-| Zusatzarbeiten-Liste nach Status, Detail mit Entscheidung, Links (zurückziehen, neu schicken), Verlauf | |
-| Fotos: Standortdaten und andere Metadaten werden vor dem Speichern entfernt; Fotos im Bericht, auf der Kundenseite und im PDF | |
-| PDF mit Freigabe-Vermerk, Fotos und Unterschrift; Kunde lädt eine Kopie herunter | |
+| Kernablauf aus Etappe 3: Freigabe vor Beginn, Regiebericht, Unterschrift je Version, Korrektur mit neuer Version | Demo-Modus mit geteiltem Bildschirm, Testsatz mit 30 Nachrichten, `npm run eval` (Etappe 5) |
+| Chat: Tagesbericht mit Behinderung, „Was fehlt noch?“, „Zeig mir heute“, „Letzten Eintrag ändern“ (bis 14 Tage zurück) | Automatische Erinnerung, wenn der Kunde nicht antwortet |
+| Baustellen: Liste, neue Baustelle mit Kunde, Verlauf mit Originalnachrichten, Fotos, Berichten, Zusatzarbeiten, Summen | WhatsApp (Etappe 6) |
+| Berichte: Filter (Status, Art, Monteur, Baustelle, Zeitraum) und Suche über Arbeit, Kunde, Material | Kein „HERO-Format“: HERO hat keinen offenen Datei-Import für Stunden und Material (siehe Übergabe) |
+| Stunden: Woche je Person und je Baustelle, CSV der Woche | Suche läuft über höchstens 500 Berichte je Abfrage (für einen Kleinbetrieb ausreichend) |
+| Übergabe: allgemeine CSV (Semikolon, Dezimalkomma), Rechnungsentwurf als PDF (netto, ohne Steuer), Bericht-PDFs, „als übergeben markieren“, Export-Verlauf | |
+| Einstellungen: Firma, Logo, Mitarbeiter (Handynummer, Personalnummer, Satz, deaktivieren), Materialliste mit Preis und Artikelnummer, Pflichtfelder, Aufbewahrung | |
+| Löschen je Baustelle und je Kunde (mit Fotos, Unterschriften, Originalnachrichten); Aufbewahrungsfrist wird automatisch angewendet | |
+| Eingang: alle Originalnachrichten mit Verarbeitungsstand, Fehler erneut versuchen | |
+| Demo-Daten mit erfundenem Verlauf der letzten zwei Wochen für Elektro und SHK | |
 
 **Beispielmodus:** Ohne API-Schlüssel wertet eine einfache Mustererkennung die Nachrichten aus. Das ist keine KI und versteht nur klar formulierte Nachrichten. Jede Bot-Antwort und die Büro-Ansicht sind dann gekennzeichnet. Mit `ANTHROPIC_API_KEY` läuft die echte Auswertung mit `claude-sonnet-5-5`.
 
@@ -40,6 +40,8 @@ Du brauchst zwei kostenlose Konten. Beide kannst du mit deinem GitHub-Konto anle
    - `VERARBEITUNG_SCHLUESSEL` kann fehlen; dann wird er aus dem Secret key abgeleitet.
    - `APP_URL` weglassen: Auf Vercel wird die Adresse automatisch erkannt. Nur bei einer eigenen Domain eintragen.
 3. **Deploy** klicken und warten, bis die Adresse erscheint.
+
+**Update auf eine neue Etappe:** Im Supabase **SQL Editor** die neue Datei aus `supabase/migrations/` einspielen (Etappe 4: `20261216000400_breite.sql`), danach `/einrichten` erneut aufrufen. Das setzt die Demo-Daten zurück.
 
 **3. Demo-Daten**
 Öffne `https://<deine-adresse>/einrichten` und klicke **Demo-Daten anlegen**. Danach anmelden:

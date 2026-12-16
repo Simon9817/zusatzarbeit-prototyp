@@ -59,7 +59,7 @@ export const VorgangSchema = z.object({
   art: z
     .enum(["regie", "tages", "zusatzarbeit_vorher", "unklar"])
     .describe(
-      "regie = erledigte Arbeit zum Abrechnen nach Aufwand; tages = normaler Tagesbericht; zusatzarbeit_vorher = zusätzliche Arbeit, die noch NICHT begonnen hat und freigegeben werden muss",
+      "regie = erledigte Zusatz- oder Stundenlohnarbeit zum Abrechnen nach Aufwand; tages = Tagesbericht über die normale Auftragsarbeit (auch mit Behinderung oder Wartezeit); zusatzarbeit_vorher = zusätzliche Arbeit, die noch NICHT begonnen hat und freigegeben werden muss",
     ),
   taetigkeit: TaetigkeitSchema.nullable(),
   stunden: z.array(StundenSchema),
@@ -96,6 +96,7 @@ export const KiAuswertungSchema = z.object({
       "korrektur",
       "frage_was_fehlt",
       "frage_heute",
+      "letzten_aendern",
       "kein_bezug",
       "unverstaendlich",
     ])
