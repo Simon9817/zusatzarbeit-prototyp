@@ -5,20 +5,19 @@ Kern: **Zusatzarbeit freigeben lassen → dokumentieren → unterschreiben → a
 
 „Regiebuch“ ist ein Arbeitsname. Alle Daten in diesem Projekt sind erfunden.
 
-## Stand: Etappe 4 (Breite: Büro-Ansichten, Export, Einstellungen, Tagesbericht, SHK)
+## Stand: Etappe 5 (Vorführreife)
+
+**Vorführung starten:** anmelden, oben **Vorführung** klicken. Links stehen die Schritte und das Handy des Monteurs, rechts das Büro. Ein Klick auf „Senden“ schickt die nächste Nachricht. Links aus dem Chat (Freigabe, Unterschrift) öffnen rechts die Seite, die der Kunde auf seinem Handy sieht. **Demo zurücksetzen** stellt den eigenen Demo-Betrieb wieder auf den Ausgangszustand (geht nur bei den erfundenen Demo-Betrieben).
 
 | Funktioniert | Platzhalter / folgt |
 |---|---|
-| Kernablauf aus Etappe 3: Freigabe vor Beginn, Regiebericht, Unterschrift je Version, Korrektur mit neuer Version | Demo-Modus mit geteiltem Bildschirm, Testsatz mit 30 Nachrichten, `npm run eval` (Etappe 5) |
-| Chat: Tagesbericht mit Behinderung, „Was fehlt noch?“, „Zeig mir heute“, „Letzten Eintrag ändern“ (bis 14 Tage zurück) | Automatische Erinnerung, wenn der Kunde nicht antwortet |
-| Baustellen: Liste, neue Baustelle mit Kunde, Verlauf mit Originalnachrichten, Fotos, Berichten, Zusatzarbeiten, Summen | WhatsApp (Etappe 6) |
-| Berichte: Filter (Status, Art, Monteur, Baustelle, Zeitraum) und Suche über Arbeit, Kunde, Material | Kein „HERO-Format“: HERO hat keinen offenen Datei-Import für Stunden und Material (siehe Übergabe) |
-| Stunden: Woche je Person und je Baustelle, CSV der Woche | Suche läuft über höchstens 500 Berichte je Abfrage (für einen Kleinbetrieb ausreichend) |
-| Übergabe: allgemeine CSV (Semikolon, Dezimalkomma), Rechnungsentwurf als PDF (netto, ohne Steuer), Bericht-PDFs, „als übergeben markieren“, Export-Verlauf | |
-| Einstellungen: Firma, Logo, Mitarbeiter (Handynummer, Personalnummer, Satz, deaktivieren), Materialliste mit Preis und Artikelnummer, Pflichtfelder, Aufbewahrung | |
-| Löschen je Baustelle und je Kunde (mit Fotos, Unterschriften, Originalnachrichten); Aufbewahrungsfrist wird automatisch angewendet | |
-| Eingang: alle Originalnachrichten mit Verarbeitungsstand, Fehler erneut versuchen | |
-| Demo-Daten mit erfundenem Verlauf der letzten zwei Wochen für Elektro und SHK | |
+| Vorführung mit geteiltem Bildschirm: Elektro „Zusatzarbeit mit Freigabe“ und „Tagesbericht mit Behinderung“, SHK „Rohrschaden ohne Kunde vor Ort“ und „Tagesbericht mit Behinderung“ | WhatsApp (Etappe 6) |
+| „Demo zurücksetzen“ auf Knopfdruck, auch online, inklusive Fotos | Vergleich der Spracherkennung mit 10 echten Sprachnachrichten (braucht ein Mistral-Konto und Aufnahmen) |
+| KI-Prüfung: 30 erfundene Testnachrichten, zählt Fehler und jeden erfundenen Wert (`npm run eval` oder Einstellungen → KI-Prüfung) | Automatische Erinnerung, wenn der Kunde nicht antwortet |
+| Lade-, Fehler- und „Seite nicht gefunden“-Anzeigen; Büro-Ansichten aktualisieren sich live | Kein „HERO-Format“: HERO hat keinen offenen Datei-Import für Stunden und Material (siehe Übergabe) |
+| Alles aus Etappe 3 und 4: Freigabe, Regiebericht, Unterschrift je Version, Baustellen, Berichte, Stunden, Übergabe (CSV, Rechnungsentwurf), Einstellungen, Löschen, Aufbewahrung, Eingang | Suche läuft über höchstens 500 Berichte je Abfrage |
+
+**Was „erfunden“ in der KI-Prüfung heißt:** eine Uhrzeit, Dauer, Pause oder Menge, die weder in der Nachricht steht noch erwartet wird; ein Material, dessen Bezeichnung nicht in der Nachricht vorkommt; eine Person, die nicht genannt ist; eine Baustelle, obwohl keine passt. Eine Menge muss im selben Satzteil wie das Material stehen. Falsch gelesene Werte („bis vier“ als 04:00 statt 16:00) zählen ebenfalls als erfunden, weil sie so nicht in der Nachricht stehen. Stand im Beispielmodus (ohne KI): 80,6 % der Prüfpunkte richtig, 1 erfundener Wert.
 
 **Beispielmodus:** Ohne API-Schlüssel wertet eine einfache Mustererkennung die Nachrichten aus. Das ist keine KI und versteht nur klar formulierte Nachrichten. Jede Bot-Antwort und die Büro-Ansicht sind dann gekennzeichnet. Mit `ANTHROPIC_API_KEY` läuft die echte Auswertung mit `claude-sonnet-5-5`.
 
@@ -41,7 +40,7 @@ Du brauchst zwei kostenlose Konten. Beide kannst du mit deinem GitHub-Konto anle
    - `APP_URL` weglassen: Auf Vercel wird die Adresse automatisch erkannt. Nur bei einer eigenen Domain eintragen.
 3. **Deploy** klicken und warten, bis die Adresse erscheint.
 
-**Update auf eine neue Etappe:** Im Supabase **SQL Editor** die neue Datei aus `supabase/migrations/` einspielen (Etappe 4: `20261216000400_breite.sql`). Vorhandene Daten bleiben erhalten. `/einrichten` funktioniert nur bei leerer Datenbank; ein Knopf zum Zurücksetzen der Demo folgt in Etappe 5.
+**Update auf eine neue Etappe:** Im Supabase **SQL Editor** die neue Datei aus `supabase/migrations/` einspielen (Etappe 4: `20261216000400_breite.sql`; Etappe 5 braucht keine neue Datei). Vorhandene Daten bleiben erhalten. `/einrichten` funktioniert nur bei leerer Datenbank; zum Zurücksetzen der Demo den Knopf in der Vorführung nehmen.
 
 **3. Demo-Daten**
 Öffne `https://<deine-adresse>/einrichten` und klicke **Demo-Daten anlegen**. Danach anmelden:
@@ -66,6 +65,7 @@ Tests:
 ```bash
 npm test                  # Fachkern + Mandantentrennung (braucht lokale Supabase)
 npm run test:e2e          # Kernablauf im Browser, Desktop 1440 px und Handy 390 px
+npm run eval              # 30 Testnachrichten, zählt Fehler und erfundene Werte (ohne Schlüssel: Beispielmodus)
 ```
 
 Ergebnis Etappe 3: 63 Unit- und Integrationstests, 16 Browser-Tests (8 Abläufe je bei 1440 px und 390 px) grün.

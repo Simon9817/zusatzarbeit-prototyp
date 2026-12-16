@@ -1,12 +1,33 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { sitzung } from "@/lib/db/server";
 import { beispielModus } from "@/lib/env";
 import { abmelden } from "@/app/anmelden/actions";
 import { Navigation } from "./navigation";
+import { LiveAktualisierung } from "@/components/live";
+import { env } from "@/lib/env";
 
 export default async function BueroLayout({ children }: { children: React.ReactNode }) {
   const s = await sitzung();
   const beispiel = beispielModus();
+  // In der Vorführung (/demo) läuft das Büro in einem Rahmen: dort ohne Kopf und Hinweisbalken,
+  // die Vorführseite zeigt beides selbst.
+  const imRahmen = (await headers()).get("sec-fetch-dest") === "iframe";
+  if (imRahmen) {
+    const e = env();
+    return (
+      <div className="min-h-dvh">
+        {/* In der Vorführung soll jede Büro-Ansicht sofort mitziehen, wenn links etwas passiert. */}
+        <LiveAktualisierung
+          url={e.NEXT_PUBLIC_SUPABASE_URL}
+          schluessel={e.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+          betriebId={s.betriebId}
+          tabellen={["berichte", "verarbeitung_jobs", "stunden", "material", "zusatzarbeiten", "unterschriften", "freigaben"]}
+        />
+        {children}
+      </div>
+    );
+  }
   return (
     <div className="min-h-dvh">
       <header className="border-b-4 border-tinte bg-blatt">

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { verlaufAnlegen } from "./verlauf";
+import { betriebsDateienEntfernen } from "@/lib/buero/speicher";
 
 /**
  * Erfundene Demo-Daten. Keine echten Personen oder Firmen.
@@ -102,12 +103,16 @@ export const DEMO = {
 type Ergebnis = { betriebe: Record<"elektro" | "shk", string> };
 
 /** Löscht die Demo-Betriebe vollständig und legt sie neu an. */
-export async function demoZuruecksetzen(db: SupabaseClient, optionen: { verlauf?: boolean } = {}): Promise<Ergebnis> {
+export async function demoZuruecksetzen(
+  db: SupabaseClient,
+  optionen: { verlauf?: boolean; nur?: "elektro" | "shk" } = {},
+): Promise<Ergebnis> {
   const ids = {} as Record<"elektro" | "shk", string>;
-  for (const schluessel of ["elektro", "shk"] as const) {
+  for (const schluessel of optionen.nur ? [optionen.nur] : (["elektro", "shk"] as const)) {
     const d: (typeof DEMO)["elektro"] | (typeof DEMO)["shk"] = DEMO[schluessel];
     const { data: alt } = await db.from("betriebe").select("id").eq("name", d.betrieb.name);
     for (const a of alt ?? []) {
+      await betriebsDateienEntfernen(db, a.id);
       const { error } = await db.rpc("betrieb_loeschen", { p_betrieb_id: a.id });
       if (error) throw new Error(`Demo-Betrieb konnte nicht gelöscht werden: ${error.message}`);
     }

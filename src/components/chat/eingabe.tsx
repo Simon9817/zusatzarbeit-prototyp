@@ -2,8 +2,15 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Vorlage } from "@/lib/demo/nachrichten";
+import { simulatorSenden } from "./senden";
 
-export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vorlagen: Vorlage[] }) {
+export function Eingabe({
+  mitarbeiterId,
+  vorlagen = [],
+}: {
+  mitarbeiterId: string;
+  vorlagen?: Vorlage[];
+}) {
   const [text, setText] = useState("");
   const [fehler, setFehler] = useState<string | null>(null);
   const [laeuft, starte] = useTransition();
@@ -14,13 +21,9 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
 
   async function senden(body: FormData) {
     setFehler(null);
-    const res = await fetch("/api/simulator", { method: "POST", body });
-    if (!res.ok) {
-      const j = (await res.json().catch(() => null)) as { fehler?: string } | null;
-      setFehler(j?.fehler ?? "Senden fehlgeschlagen. Bitte nochmal versuchen.");
-      return;
-    }
-    router.refresh();
+    const f = await simulatorSenden(body);
+    if (f) setFehler(f);
+    else router.refresh();
   }
 
   function textSenden(t: string, sprache = false) {
@@ -75,7 +78,9 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         setAufnahme(null);
-        const blob = new Blob(stuecke.current, { type: rec.mimeType || "audio/webm" });
+        const blob = new Blob(stuecke.current, {
+          type: rec.mimeType || "audio/webm",
+        });
         const f = new FormData();
         f.set("mitarbeiterId", mitarbeiterId);
         f.set("typ", "sprache");
@@ -90,27 +95,31 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
   }
 
   return (
-    <div className="border-t-2 border-tinte bg-blatt p-3">
-      <div className="mb-3 flex flex-wrap gap-2" aria-label="Vorlagen">
-        {vorlagen.map((v) => (
-          <button
-            key={v.titel}
-            type="button"
-            disabled={laeuft}
-            onClick={() => (v.foto ? demoFoto(v.foto) : textSenden(v.text, v.sprache))}
-            className="min-h-10 rounded-[3px] border border-linie-stark bg-white px-3 text-sm hover:border-tinte"
-            title={v.foto ? "Schickt ein erfundenes Beispielfoto" : v.text}
-          >
-            {v.titel}
-          </button>
-        ))}
-      </div>
+    <div className="@container border-t-2 border-tinte bg-blatt p-3">
+      {vorlagen.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2" aria-label="Vorlagen">
+          {vorlagen.map((v) => (
+            <button
+              key={v.titel}
+              type="button"
+              disabled={laeuft}
+              onClick={() =>
+                v.foto ? demoFoto(v.foto) : textSenden(v.text, v.sprache)
+              }
+              className="min-h-10 rounded-[3px] border border-linie-stark bg-white px-3 text-sm hover:border-tinte"
+              title={v.foto ? "Schickt ein erfundenes Beispielfoto" : v.text}
+            >
+              {v.titel}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
           textSenden(text);
         }}
-        className="flex flex-wrap gap-2 sm:flex-nowrap"
+        className="flex flex-wrap gap-2 @md:flex-nowrap"
       >
         <label className="sr-only" htmlFor="nachricht">
           Nachricht
@@ -127,7 +136,7 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
           }}
           rows={2}
           placeholder="Nachricht als Monteur schreiben …"
-          className="eingabe min-h-12 w-full resize-none sm:w-auto sm:flex-1"
+          className="eingabe min-h-12 w-full resize-none @md:w-auto @md:flex-1"
         />
         <input
           ref={fotoFeld}
@@ -142,7 +151,12 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
             ev.target.value = "";
           }}
         />
-        <button type="button" onClick={() => fotoFeld.current?.click()} className="knopf min-w-12 px-3" aria-label="Foto senden">
+        <button
+          type="button"
+          onClick={() => fotoFeld.current?.click()}
+          className="knopf min-w-12 px-3"
+          aria-label="Foto senden"
+        >
           Foto
         </button>
         <button
@@ -150,11 +164,19 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
           onClick={aufnahmeUmschalten}
           className={`knopf min-w-12 px-3 ${aufnahme ? "knopf-signal" : ""}`}
           aria-pressed={Boolean(aufnahme)}
-          aria-label={aufnahme ? "Aufnahme beenden und senden" : "Sprachnachricht aufnehmen"}
+          aria-label={
+            aufnahme
+              ? "Aufnahme beenden und senden"
+              : "Sprachnachricht aufnehmen"
+          }
         >
           {aufnahme ? "Stopp" : "Mikro"}
         </button>
-        <button type="submit" disabled={laeuft || !text.trim()} className="knopf knopf-haupt flex-1 sm:flex-none">
+        <button
+          type="submit"
+          disabled={laeuft || !text.trim()}
+          className="knopf knopf-haupt flex-1 @md:flex-none"
+        >
           Senden
         </button>
       </form>

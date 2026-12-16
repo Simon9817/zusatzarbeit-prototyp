@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { browserDb } from "@/lib/db/browser";
 
@@ -19,21 +19,32 @@ export function LiveAktualisierung({
   tabellen: string[];
 }) {
   const router = useRouter();
+  // Eigener Kanalname je Einbindung: Supabase verbietet zwei gleichnamige Kanäle.
+  const kennung = useId().replace(/[^a-zA-Z0-9]/g, "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liste = tabellen.join(",");
   useEffect(() => {
     const db = browserDb(url, schluessel);
-    const kanal = db.channel(`live-${betriebId}-${tabellen.join("-")}`);
-    for (const t of tabellen) {
+    const kanal = db.channel(`live-${betriebId}-${liste.replace(/,/g, "-")}-${kennung}`);
+    for (const t of liste.split(",")) {
       kanal.on("postgres_changes", { event: "*", schema: "public", table: t, filter: `betrieb_id=eq.${betriebId}` }, () => {
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => router.refresh(), 250);
       });
     }
-    kanal.subscribe();
+    // Erst mit der Anmeldung verbinden: sonst gilt der Kanal als anonym und
+    // die Zeilenrechte (RLS) lassen keine Ereignisse durch.
+    let aktiv = true;
+    void db.auth.getSession().then(({ data }) => {
+      if (!aktiv) return;
+      if (data.session) db.realtime.setAuth(data.session.access_token);
+      kanal.subscribe();
+    });
     return () => {
+      aktiv = false;
       if (timer.current) clearTimeout(timer.current);
       void db.removeChannel(kanal);
     };
-  }, [url, schluessel, betriebId, tabellen, router]);
+  }, [url, schluessel, betriebId, liste, router, kennung]);
   return null;
 }

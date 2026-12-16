@@ -47,3 +47,5 @@ next-env.d.ts
 /playwright-report/
 /supabase/.temp/
 /supabase/.branches/
+/scratch
+/eval-ergebnisse

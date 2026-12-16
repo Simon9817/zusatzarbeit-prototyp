@@ -12,6 +12,7 @@ const PUNKTE = [
   { href: "/eingang", text: "Eingang" },
   { href: "/einstellungen", text: "Einstellungen" },
   { href: "/simulator", text: "Chat-Simulator" },
+  { href: "/demo", text: "Vorführung" },
 ];
 
 export function Navigation() {

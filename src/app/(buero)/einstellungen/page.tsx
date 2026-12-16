@@ -209,6 +209,12 @@ export default async function Einstellungen() {
           </ul>
         </div>
       </Abschnitt>
+
+      <Abschnitt id="ki" titel="KI-Prüfung" text="Prüft mit 30 erfundenen Testnachrichten, wie zuverlässig die Auswertung liest und ob sie Werte erfindet.">
+        <Link href="/ki-pruefung" className="knopf min-h-11 px-4">
+          Zur KI-Prüfung
+        </Link>
+      </Abschnitt>
     </main>
   );
 }

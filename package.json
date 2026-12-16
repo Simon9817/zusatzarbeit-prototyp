@@ -13,7 +13,8 @@
     "db:reset": "supabase db reset",
     "demo:reset": "tsx --conditions=react-server scripts/seed.ts",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "eval": "tsx --conditions=react-server scripts/eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
