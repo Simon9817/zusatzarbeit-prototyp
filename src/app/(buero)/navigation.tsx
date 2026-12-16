@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 
 const PUNKTE = [
   { href: "/heute", text: "Heute" },
+  { href: "/zusatzarbeiten", text: "Zusatzarbeiten" },
   { href: "/simulator", text: "Chat-Simulator" },
 ];
 

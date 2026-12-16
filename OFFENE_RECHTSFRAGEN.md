@@ -19,12 +19,16 @@ Folgende Punkte muss eine Anwältin oder ein Anwalt (IT-/Datenschutzrecht, Baure
 ## Beweiswert der Unterschrift
 - Welchen Beweiswert hat eine Unterschrift mit dem Finger auf dem Handy über einen Link (einfache elektronische Signatur, § 126b BGB Textform vs. Schriftform)?
 - Reichen Name, Zeitpunkt, Prüfsumme der Berichtsversion und Unterschriftsbild als Nachweis? Was fehlt (z. B. Identitätsnachweis)?
+- Unterschrift auf dem Handy des Monteurs (Kunde unterschreibt dort): Macht das einen Unterschied gegenüber dem eigenen Gerät des Kunden?
+- Wer einen Link hat, kann im Namen des Kunden entscheiden (Weiterleitung, falsche Person). Reicht das, oder braucht es eine zusätzliche Bestätigung?
 
 ## Freigabe von Zusatzarbeiten nach BGB und VOB/B
 - Ist eine Freigabe per Link eine wirksame Beauftragung bzw. Anordnung (§ 650b BGB, § 1 Abs. 3/4 und § 2 Abs. 5/6 VOB/B)?
 - Wer darf beim Kunden freigeben (Vollmacht von Mietern, Hausverwaltung, Bauleitung)?
 - Ankündigungspflicht des Mehrvergütungsanspruchs vor Ausführung (§ 2 Abs. 6 VOB/B): Erfüllt die Freigabe mit Stundensatz und Schätzung diese Pflicht?
 - Wie sind Arbeiten zu behandeln, die ohne vorherige Freigabe ausgeführt wurden? (Der Prototyp markiert sie dauerhaft und stellt sie nie als „vorher freigegeben“ dar.)
+- Preisangaben gegenüber Verbrauchern (Preisangabenverordnung): Stundensatz und Schätzung brutto oder netto anzeigen? Der Prototyp zeigt den hinterlegten Satz ohne Hinweis auf die Mehrwertsteuer.
+- Reicht eine unverbindliche Schätzung, oder entsteht durch die Freigabe ein Kostenrahmen?
 - Verbraucherkunden: Widerrufsrecht bei außerhalb von Geschäftsräumen geschlossenen Verträgen (§ 312b BGB), Belehrungspflichten.
 
 ## Mitarbeiterdaten

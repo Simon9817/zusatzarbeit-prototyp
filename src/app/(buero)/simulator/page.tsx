@@ -22,7 +22,7 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
   const { data: verlauf } = aktiv
     ? await db
         .from("nachrichten")
-        .select("id, richtung, typ, text, transkript, empfangen_am")
+        .select("id, richtung, typ, text, transkript, empfangen_am, medien(speicher_pfad, art)")
         .eq("betrieb_id", s.betriebId)
         .eq("mitarbeiter_id", aktiv.id)
         .order("empfangen_am", { ascending: false })
@@ -34,6 +34,14 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
     .eq("betrieb_id", s.betriebId)
     .in("status", ["offen", "laeuft"])
     .limit(1);
+  const fotoPfade = (verlauf ?? []).flatMap((n) =>
+    ((n.medien ?? []) as { speicher_pfad: string; art: string }[]).filter((m) => m.art === "foto").map((m) => ({ id: n.id, pfad: m.speicher_pfad })),
+  );
+  const fotoUrls = new Map<string, string>();
+  if (fotoPfade.length) {
+    const { data: signiert } = await db.storage.from("medien").createSignedUrls(fotoPfade.map((f) => f.pfad), 600);
+    signiert?.forEach((x, i) => x.signedUrl && fotoUrls.set(fotoPfade[i].id, x.signedUrl));
+  }
   const vorlagen = VORLAGEN[betrieb?.gewerk === "shk" ? "shk" : "elektro"];
 
   return (
@@ -87,7 +95,11 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
                     }`}
                   >
                     {n.typ === "sprache" && <span className="mb-1 block font-mono text-xs opacity-80">Sprachnachricht · Transkript:</span>}
-                    {n.text ?? n.transkript ?? (n.typ === "sprache" ? "(wird erkannt …)" : "")}
+                    {n.typ === "bild" && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={fotoUrls.get(n.id) ?? ""} alt="Foto vom Monteur" className="mb-1 max-h-48 rounded-[2px]" />
+                    )}
+                    <MitLinks text={n.text ?? n.transkript ?? (n.typ === "sprache" ? "(wird erkannt …)" : "")} />
                     <span className="mt-1 block text-right font-mono text-[0.7rem] opacity-70">
                       {new Date(n.empfangen_am).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })}
                     </span>
@@ -102,5 +114,23 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
         </>
       )}
     </main>
+  );
+}
+
+/** Macht Links im Bot-Text anklickbar (öffnet die Kundenseite in neuem Tab). */
+function MitLinks({ text }: { text: string }) {
+  const teile = text.split(/(https?:\/\/\S+)/g);
+  return (
+    <>
+      {teile.map((t, i) =>
+        /^https?:\/\//.test(t) ? (
+          <a key={i} href={t} target="_blank" rel="noopener" className="break-all text-durchschlag underline underline-offset-2">
+            {t}
+          </a>
+        ) : (
+          t
+        ),
+      )}
+    </>
   );
 }

@@ -20,6 +20,6 @@ export function demoZuruecksetzen() {
 /** Schickt eine Nachricht im Simulator und wartet auf die Antwort des Bots. */
 export async function schreibe(page: Page, text: string, erwarteteAntwort: RegExp) {
   await page.getByRole("textbox", { name: "Nachricht" }).fill(text);
-  await page.getByRole("button", { name: "Senden" }).click();
+  await page.getByRole("button", { name: "Senden", exact: true }).click();
   await expect(page.getByLabel("Chatverlauf").locator("li").first()).toContainText(erwarteteAntwort, { timeout: 15_000 });
 }

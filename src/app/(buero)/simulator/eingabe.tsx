@@ -9,6 +9,7 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
   const [laeuft, starte] = useTransition();
   const [aufnahme, setAufnahme] = useState<MediaRecorder | null>(null);
   const stuecke = useRef<Blob[]>([]);
+  const fotoFeld = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
   async function senden(body: FormData) {
@@ -38,6 +39,27 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
       await senden(f);
       if (!sprache) setText("");
     });
+  }
+
+  function fotoSenden(datei: Blob, name: string) {
+    const f = new FormData();
+    f.set("mitarbeiterId", mitarbeiterId);
+    f.set("typ", "bild");
+    f.set("foto", datei, name);
+    if (text.trim()) f.set("text", text.trim());
+    starte(async () => {
+      await senden(f);
+      setText("");
+    });
+  }
+
+  async function demoFoto(pfad: string) {
+    const res = await fetch(pfad);
+    if (!res.ok) {
+      setFehler("Beispielfoto nicht gefunden.");
+      return;
+    }
+    fotoSenden(await res.blob(), pfad.split("/").pop() ?? "foto.jpg");
   }
 
   async function aufnahmeUmschalten() {
@@ -75,9 +97,9 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
             key={v.titel}
             type="button"
             disabled={laeuft}
-            onClick={() => textSenden(v.text, v.sprache)}
+            onClick={() => (v.foto ? demoFoto(v.foto) : textSenden(v.text, v.sprache))}
             className="min-h-10 rounded-[3px] border border-linie-stark bg-white px-3 text-sm hover:border-tinte"
-            title={v.text}
+            title={v.foto ? "Schickt ein erfundenes Beispielfoto" : v.text}
           >
             {v.titel}
           </button>
@@ -88,7 +110,7 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
           ev.preventDefault();
           textSenden(text);
         }}
-        className="flex gap-2"
+        className="flex flex-wrap gap-2 sm:flex-nowrap"
       >
         <label className="sr-only" htmlFor="nachricht">
           Nachricht
@@ -105,8 +127,24 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
           }}
           rows={2}
           placeholder="Nachricht als Monteur schreiben …"
-          className="eingabe min-h-12 flex-1 resize-none"
+          className="eingabe min-h-12 w-full resize-none sm:w-auto sm:flex-1"
         />
+        <input
+          ref={fotoFeld}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          aria-label="Foto auswählen"
+          onChange={(ev) => {
+            const d = ev.target.files?.[0];
+            if (d) fotoSenden(d, d.name);
+            ev.target.value = "";
+          }}
+        />
+        <button type="button" onClick={() => fotoFeld.current?.click()} className="knopf min-w-12 px-3" aria-label="Foto senden">
+          Foto
+        </button>
         <button
           type="button"
           onClick={aufnahmeUmschalten}
@@ -116,7 +154,7 @@ export function Eingabe({ mitarbeiterId, vorlagen }: { mitarbeiterId: string; vo
         >
           {aufnahme ? "Stopp" : "Mikro"}
         </button>
-        <button type="submit" disabled={laeuft || !text.trim()} className="knopf knopf-haupt">
+        <button type="submit" disabled={laeuft || !text.trim()} className="knopf knopf-haupt flex-1 sm:flex-none">
           Senden
         </button>
       </form>

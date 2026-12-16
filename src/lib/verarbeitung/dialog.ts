@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { aiProvider, speechProvider, messagingProvider } from "@/lib/providers";
+import { aiProvider, speechProvider } from "@/lib/providers";
 import { KiUngueltig } from "@/lib/providers/ai/types";
 import { VorgangSchema, type KiEingabe, type KiVorgang } from "@/lib/ki/schema";
 import { heuteIso } from "@/lib/domain/zeit";
@@ -23,6 +23,18 @@ import {
 } from "./bericht";
 import { T } from "./texte";
 import { istZustimmung } from "./zustimmung";
+import { anMonteurSenden } from "./senden";
+import {
+  freigabeHinweis,
+  ladeZusatz,
+  zurFreigabe,
+  zusatzBeiBestaetigung,
+  zusatzEntwurfAendern,
+  zusatzEntwurfAnlegen,
+  zusatzEntwurfText,
+  zusatzFuerBericht,
+} from "./zusatz";
+import { nachAenderung, unterschriftLinkAnlegen } from "./unterschrift";
 
 /** Worauf der Bot beim Monteur wartet. */
 const ZustandSchema = z.object({
@@ -30,6 +42,7 @@ const ZustandSchema = z.object({
     .discriminatedUnion("art", [
       z.object({ art: z.literal("bestaetigung"), berichtId: z.string() }),
       z.object({ art: z.literal("angabe"), feld: z.enum(["taetigkeit", "stunden", "material"]), berichtId: z.string() }),
+      z.object({ art: z.literal("zusatz"), zusatzId: z.string() }),
       z.object({
         art: z.literal("baustelle"),
         optionen: z.array(z.string()),
@@ -41,6 +54,8 @@ const ZustandSchema = z.object({
     .default(null),
   warteschlange: z.array(z.object({ vorgang: VorgangSchema, nachrichtId: z.string() })).default([]),
   kiHinweisAm: z.string().nullable().default(null),
+  /** Fotos ohne Zuordnung; sie hängen am nächsten Bericht oder an der nächsten Zusatzarbeit. */
+  offeneFotos: z.array(z.object({ id: z.string(), datum: z.string() })).default([]),
 });
 type Zustand = z.infer<typeof ZustandSchema>;
 
@@ -49,7 +64,7 @@ type Kontext = {
   betrieb: { id: string; name: string; pflichtfelder: Pflichtfelder };
   mitarbeiter: { id: string; name: string; telefon: string };
   kollegen: { id: string; name: string }[];
-  nachricht: { id: string; text: string; kanal: "simulator" | "whatsapp" };
+  nachricht: { id: string; text: string; kanal: "simulator" | "whatsapp"; typ: string };
   zustand: Zustand;
   antworten: string[];
   beispiel: boolean;
@@ -78,7 +93,7 @@ export async function nachrichtVerarbeiten(db: SupabaseClient, nachrichtId: stri
     betrieb: { id: betrieb.id, name: betrieb.name, pflichtfelder: betrieb.pflichtfelder as Pflichtfelder },
     mitarbeiter: ma,
     kollegen: kollegen ?? [],
-    nachricht: { id: n.id, text: "", kanal: n.kanal },
+    nachricht: { id: n.id, text: "", kanal: n.kanal, typ: n.typ },
     zustand: ZustandSchema.parse(gespraech?.zustand ?? {}),
     antworten: [],
     beispiel: false,
@@ -100,9 +115,22 @@ export async function nachrichtVerarbeiten(db: SupabaseClient, nachrichtId: stri
       await db.from("nachrichten").update({ transkript: t.text, transkript_quelle: t.quelle }).eq("betrieb_id", b).eq("id", n.id);
     }
   }
-  if (n.typ === "bild" && !text) {
-    k.antworten.push(T.fotoGespeichert);
-    return abschliessen(k);
+  if (n.typ === "bild") {
+    const heute = heuteIso();
+    k.zustand.offeneFotos = k.zustand.offeneFotos.filter((f) => f.datum === heute);
+    const e = k.zustand.erwartet;
+    if (e?.art === "zusatz") {
+      const z = await ladeZusatz(db, b, e.zusatzId);
+      await db.from("zusatzarbeiten").update({ foto_nachrichten: [...z.foto_nachrichten, n.id] }).eq("betrieb_id", b).eq("id", z.id);
+      if (!text) k.antworten.push(T.fotoZurZusatzarbeit);
+    } else if (e && e.art !== "baustelle") {
+      await nachrichtVerknuepfen(db, b, e.berichtId, n.id);
+      if (!text) k.antworten.push(T.fotoZumBericht);
+    } else {
+      k.zustand.offeneFotos.push({ id: n.id, datum: heute });
+      if (!text) k.antworten.push(T.fotoGemerkt);
+    }
+    if (!text) return abschliessen(k);
   }
   k.nachricht.text = (text ?? "").trim();
   if (!k.nachricht.text) {
@@ -116,6 +144,25 @@ export async function nachrichtVerarbeiten(db: SupabaseClient, nachrichtId: stri
   if (erwartet?.art === "bestaetigung" && istZustimmung(k.nachricht.text)) {
     await berichtBestaetigen(k, erwartet.berichtId);
     return abschliessen(k);
+  }
+
+  // 2b. Zusatzarbeit: Monteur bestätigt den Entwurf → Freigabe-Link. Erst dann geht etwas an den Kunden.
+  if (erwartet?.art === "zusatz") {
+    const z = await ladeZusatz(db, b, erwartet.zusatzId);
+    if (istZustimmung(k.nachricht.text) && z.status === "entwurf") {
+      const link = await zurFreigabe(db, z, `monteur:${k.mitarbeiter.id}`);
+      const name = (await baustellenNamen(k, [z.baustelle_id]))[0];
+      k.zustand.erwartet = null;
+      k.antworten.push(T.zusatzLink(name.split(",")[0], link.url));
+      await naechsterInWarteschlange(k);
+      return abschliessen(k);
+    }
+    if (/^\s*(nein|abbrechen|verwerfen|doch nicht|vergiss es)\b/i.test(k.nachricht.text) && z.status === "entwurf") {
+      await db.from("zusatzarbeiten").delete().eq("betrieb_id", b).eq("id", z.id).eq("status", "entwurf");
+      k.zustand.erwartet = null;
+      k.antworten.push(T.zusatzVerworfen);
+      return abschliessen(k);
+    }
   }
 
   // 3. Auswahl der Baustelle aus Vorschlägen
@@ -158,6 +205,23 @@ export async function nachrichtVerarbeiten(db: SupabaseClient, nachrichtId: stri
       await zeigeHeute(k);
       break;
     case "korrektur": {
+      const ez = k.zustand.erwartet;
+      if (ez?.art === "zusatz") {
+        // Korrektur am Entwurf der Zusatzarbeit (z. B. geschätzte Stunden)
+        const z = await ladeZusatz(k.db, k.betrieb.id, ez.zusatzId);
+        const std = a.korrekturen.find((x) => x.feld === "stunden" && x.neu_dauer_stunden !== null);
+        if (std && z.status === "entwurf") {
+          const neu = await zusatzEntwurfAendern(
+            k.db,
+            z,
+            { titel: z.titel, grund: null, geschaetzte_stunden_genannt: std.neu_dauer_stunden, material_hinweis: null, schon_erledigt: false, zitat: std.zitat, unsicher: false },
+            k.nachricht,
+          );
+          const name = (await baustellenNamen(k, [neu.baustelle_id]))[0];
+          k.antworten.push(`Geändert.\n${zusatzEntwurfText(neu, name)}\n\n${T.zusatzFrage}`);
+          break;
+        }
+      }
       const berichtId = await aktuellerBerichtId(k);
       if (!berichtId) {
         k.antworten.push(T.nichtsZumKorrigieren);
@@ -196,7 +260,7 @@ async function vorgangVerarbeiten(k: Kontext, v: KiVorgang, nachrichtId: string,
   const erwartet = k.zustand.erwartet;
 
   // Antwort auf eine Rückfrage ohne Baustellennennung gehört zum offenen Bericht.
-  if (!v.baustelle_hinweis && v.baustelle_kandidaten.length === 0 && erwartet && erwartet.art !== "baustelle") {
+  if (!v.baustelle_hinweis && v.baustelle_kandidaten.length === 0 && erwartet && (erwartet.art === "angabe" || erwartet.art === "bestaetigung")) {
     const bericht = await ladeBericht(k.db, k.betrieb.id, erwartet.berichtId);
     if (bericht.status === "entwurf") {
       const nw = await vorgangUebernehmen(k.db, bericht, v, k.nachricht, k.mitarbeiter, k.kollegen);
@@ -220,9 +284,24 @@ async function vorgangVerarbeiten(k: Kontext, v: KiVorgang, nachrichtId: string,
   const baustelleId = kandidaten[0];
 
   if (v.art === "zusatzarbeit_vorher" && v.zusatzarbeit && !v.zusatzarbeit.schon_erledigt) {
-    // Platzhalter: Die Freigabe-Strecke folgt in Etappe 3.
-    k.antworten.push(T.zusatzarbeitPlatzhalter(v.zusatzarbeit.titel));
-    return naechsterInWarteschlange(k);
+    const quelle = nachrichtId === k.nachricht.id ? k.nachricht : await nachrichtText(k, nachrichtId);
+    let z;
+    if (erwartet?.art === "zusatz") {
+      const alt = await ladeZusatz(k.db, k.betrieb.id, erwartet.zusatzId);
+      if (alt.status === "entwurf" && alt.baustelle_id === baustelleId) z = await zusatzEntwurfAendern(k.db, alt, v.zusatzarbeit, quelle);
+    }
+    z ??= await zusatzEntwurfAnlegen(k.db, {
+      betriebId: k.betrieb.id,
+      baustelleId,
+      mitarbeiterId: k.mitarbeiter.id,
+      zusatz: v.zusatzarbeit,
+      nachricht: quelle,
+      fotos: fotosUebernehmen(k),
+    });
+    const name = (await baustellenNamen(k, [baustelleId]))[0];
+    k.zustand.erwartet = { art: "zusatz", zusatzId: z.id };
+    k.antworten.push(`${zusatzEntwurfText(z, name)}\n\n${T.zusatzFrage}`);
+    return;
   }
 
   const heute = heuteIso();
@@ -231,6 +310,7 @@ async function vorgangVerarbeiten(k: Kontext, v: KiVorgang, nachrichtId: string,
     (await entwurfAnlegen(k.db, k.betrieb.id, k.mitarbeiter.id, baustelleId, heute, v.art === "tages" ? "tages" : "regie", nachrichtId));
   const quelle = nachrichtId === k.nachricht.id ? k.nachricht : await nachrichtText(k, nachrichtId);
   const nw = await vorgangUebernehmen(k.db, bericht, v, quelle, k.mitarbeiter, k.kollegen);
+  for (const id of fotosUebernehmen(k)) await nachrichtVerknuepfen(k.db, k.betrieb.id, bericht.id, id);
   bericht = await ladeBericht(k.db, k.betrieb.id, bericht.id);
   return weiterMitBericht(k, bericht.id, undefined, nw.rueckfragen);
 }
@@ -253,14 +333,23 @@ async function weiterMitBericht(k: Kontext, berichtId: string, vorwort?: string,
   }
   if (bericht.status !== "entwurf") {
     // Änderung an bereits bestätigtem Bericht: neue Version, bei Unterschrift neue Unterschrift nötig.
-    const { version } = await versionAnlegen(k.db, k.betrieb.id, berichtId, `monteur:${k.mitarbeiter.id}`, "Korrektur per Nachricht", "bestaetigt");
+    const akteur = `monteur:${k.mitarbeiter.id}`;
+    const { version } = await versionAnlegen(k.db, k.betrieb.id, berichtId, akteur, "Korrektur per Nachricht", "bestaetigt");
+    await nachAenderung(k.db, k.betrieb.id, berichtId, akteur);
     k.zustand.erwartet = null;
-    k.antworten.push(T.neueVersion(version));
+    let antwort = T.neueVersion(version, bericht.status === "unterschrieben");
+    if (bericht.art === "regie") {
+      const link = await unterschriftLinkAnlegen(k.db, k.betrieb.id, berichtId, akteur);
+      const name = (await baustellenNamen(k, [bericht.baustelle_id]))[0];
+      antwort += `\n\n${T.unterschriftLink(name.split(",")[0], link.url)}`;
+    }
+    k.antworten.push(antwort);
     return;
   }
   const baustelle = await baustellenNamen(k, [bericht.baustelle_id]);
+  const freigabe = bericht.art === "regie" ? `\n${freigabeHinweis(await zusatzFuerBericht(k.db, bericht))}` : "";
   k.zustand.erwartet = { art: "bestaetigung", berichtId };
-  k.antworten.push(`${vorwort ? `${vorwort}\n` : ""}${zusammenfassungText(bericht, baustelle[0], pos)}\n\n${T.bitteBestaetigen}`);
+  k.antworten.push(`${vorwort ? `${vorwort}\n` : ""}${zusammenfassungText(bericht, baustelle[0], pos)}${freigabe}\n\n${T.bitteBestaetigen}`);
 }
 
 async function berichtBestaetigen(k: Kontext, berichtId: string) {
@@ -268,10 +357,28 @@ async function berichtBestaetigen(k: Kontext, berichtId: string) {
   await k.db.from("stunden").update({ unsicher: false }).eq("betrieb_id", k.betrieb.id).eq("bericht_id", berichtId);
   await k.db.from("material").update({ unsicher: false }).eq("betrieb_id", k.betrieb.id).eq("bericht_id", berichtId);
   await nachrichtVerknuepfen(k.db, k.betrieb.id, berichtId, k.nachricht.id);
-  await versionAnlegen(k.db, k.betrieb.id, berichtId, `monteur:${k.mitarbeiter.id}`, "Vom Monteur bestätigt", "bestaetigt");
+  const akteur = `monteur:${k.mitarbeiter.id}`;
+  await versionAnlegen(k.db, k.betrieb.id, berichtId, akteur, "Vom Monteur bestätigt", "bestaetigt");
+  const bericht = await ladeBericht(k.db, k.betrieb.id, berichtId);
+  await zusatzBeiBestaetigung(k.db, bericht, akteur);
   k.zustand.erwartet = null;
-  k.antworten.push(T.gespeichert);
+  let antwort = T.gespeichert;
+  if (bericht.art === "regie") {
+    // Der Monteur hat bestätigt, erst jetzt entsteht ein Link für den Kunden.
+    const link = await unterschriftLinkAnlegen(k.db, k.betrieb.id, berichtId, akteur);
+    const name = (await baustellenNamen(k, [bericht.baustelle_id]))[0];
+    antwort += `\n\n${T.unterschriftLink(name.split(",")[0], link.url)}`;
+  }
+  k.antworten.push(antwort);
   await naechsterInWarteschlange(k);
+}
+
+/** Übernimmt heute geschickte, noch nicht zugeordnete Fotos (und leert die Liste). */
+function fotosUebernehmen(k: Kontext): string[] {
+  const heute = heuteIso();
+  const ids = k.zustand.offeneFotos.filter((f) => f.datum === heute).map((f) => f.id);
+  k.zustand.offeneFotos = [];
+  return ids;
 }
 
 async function naechsterInWarteschlange(k: Kontext) {
@@ -357,7 +464,11 @@ async function kiEingabe(k: Kontext): Promise<KiEingabe> {
   let offenerEntwurf: string | null = null;
   let erwartetText: string | null = null;
   const e = k.zustand.erwartet;
-  if (e && e.art !== "baustelle") {
+  if (e?.art === "zusatz") {
+    const z = await ladeZusatz(k.db, k.betrieb.id, e.zusatzId);
+    offenerEntwurf = zusatzEntwurfText(z, (await baustellenNamen(k, [z.baustelle_id]))[0]);
+    erwartetText = "Bestätigung oder Änderung der Zusatzarbeit (noch nicht begonnen)";
+  } else if (e && e.art !== "baustelle") {
     const bericht = await ladeBericht(k.db, k.betrieb.id, e.berichtId);
     const pos = await ladePositionen(k.db, k.betrieb.id, e.berichtId);
     const name = (await baustellenNamen(k, [bericht.baustelle_id]))[0];
@@ -379,7 +490,7 @@ async function kiEingabe(k: Kontext): Promise<KiEingabe> {
 
 async function aktuellerBerichtId(k: Kontext): Promise<string | null> {
   const e = k.zustand.erwartet;
-  if (e && e.art !== "baustelle") return e.berichtId;
+  if (e && (e.art === "angabe" || e.art === "bestaetigung")) return e.berichtId;
   const { data } = await k.db
     .from("berichte")
     .select("id")
@@ -466,26 +577,12 @@ async function abschliessen(k: Kontext) {
     },
     { onConflict: "mitarbeiter_id" },
   );
-  const messaging = messagingProvider(k.nachricht.kanal);
-  for (const text of k.antworten) {
-    const voll = k.beispiel ? `${text}\n\n${T.beispielKennzeichnung}` : text;
-    const { anbieterId } = await messaging.senden({
-      betriebId: k.betrieb.id,
-      mitarbeiterId: k.mitarbeiter.id,
-      an: k.mitarbeiter.telefon,
-      text: voll,
-      antwortAuf: k.nachricht.id,
-    });
-    await k.db.from("nachrichten").insert({
-      betrieb_id: k.betrieb.id,
-      mitarbeiter_id: k.mitarbeiter.id,
-      richtung: "ausgang",
-      kanal: k.nachricht.kanal,
-      anbieter_id: anbieterId,
-      gegenstelle: k.mitarbeiter.telefon,
-      typ: "text",
-      text: voll,
-      roh: { antwort_auf: k.nachricht.id, beispiel: k.beispiel },
-    });
-  }
+  await anMonteurSenden(k.db, {
+    betriebId: k.betrieb.id,
+    mitarbeiter: k.mitarbeiter,
+    kanal: k.nachricht.kanal,
+    texte: k.antworten,
+    antwortAuf: k.nachricht.id,
+    beispiel: k.beispiel,
+  });
 }

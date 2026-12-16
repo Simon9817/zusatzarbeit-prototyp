@@ -1,4 +1,4 @@
-import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { BerichtInhalt } from "@/lib/verarbeitung/bericht";
 import { datumDeutsch, minutenAlsDezimal } from "@/lib/domain/zeit";
 
@@ -23,7 +23,14 @@ const s = StyleSheet.create({
   rechts: { textAlign: "right" },
   hinweis: { marginTop: 6, padding: 6, backgroundColor: "#fbf2dc", fontSize: 9 },
   unterschrift: { flexDirection: "row", marginTop: 26, gap: 20 },
-  unterschriftFeld: { flex: 1, borderTopWidth: 1, borderTopColor: TINTE, paddingTop: 3 },
+  unterschriftFeld: { flex: 1, justifyContent: "flex-end" },
+  unterschriftLinie: { borderTopWidth: 1, borderTopColor: TINTE, paddingTop: 3 },
+  unterschriftBild: { height: 46, objectFit: "contain", objectPosition: "left bottom", marginBottom: 2 },
+  freigabe: { marginTop: 6, padding: 7, borderLeftWidth: 3, borderLeftColor: "#2f6b3a", backgroundColor: "#eef4ec" },
+  ohneFreigabe: { marginTop: 6, padding: 7, borderLeftWidth: 3, borderLeftColor: "#c2410c", backgroundColor: "#fbeee6" },
+  fotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+  foto: { width: "48%", height: 120, objectFit: "cover", borderWidth: 0.5, borderColor: LINIE },
+  logo: { height: 32, maxWidth: 120, objectFit: "contain", marginBottom: 4 },
   fuss: { position: "absolute", bottom: "10mm", left: "16mm", right: "16mm", flexDirection: "row", justifyContent: "space-between", fontSize: 7, color: GRAU, borderTopWidth: 0.5, borderTopColor: LINIE, paddingTop: 4 },
 });
 
@@ -33,7 +40,10 @@ export type PdfDaten = {
   hash: string;
   betriebAnschrift: string | null;
   betriebKontakt: string | null;
-  unterschrift: { name: string; zeitpunkt: string } | null;
+  logo?: Buffer | null;
+  fotos?: Buffer[];
+  freigabe?: { titel: string; ohneVorherige: boolean; eintraege: { text: string }[] } | null;
+  unterschrift: { name: string; zeitpunkt: string; bild?: Buffer | null; hash?: string } | null;
 };
 
 function Regiebericht({ d }: { d: PdfDaten }) {
@@ -43,6 +53,7 @@ function Regiebericht({ d }: { d: PdfDaten }) {
       <Page size="A4" style={s.seite}>
         <View style={s.kopf}>
           <View>
+            {d.logo && <Image src={{ data: d.logo, format: "png" }} style={s.logo} />}
             <Text style={s.firma}>{i.betrieb}</Text>
             {d.betriebAnschrift && <Text style={s.klein}>{d.betriebAnschrift}</Text>}
             {d.betriebKontakt && <Text style={s.klein}>{d.betriebKontakt}</Text>}
@@ -79,6 +90,19 @@ function Regiebericht({ d }: { d: PdfDaten }) {
           <Text style={s.ueberschrift}>Ausgeführte Arbeit</Text>
           <Text>{i.taetigkeit ?? "–"}</Text>
           {i.behinderung && <Text style={s.hinweis}>Behinderung: {i.behinderung}</Text>}
+          {d.freigabe && (
+            <View style={d.freigabe.ohneVorherige ? s.ohneFreigabe : s.freigabe}>
+              <Text style={{ fontFamily: "Helvetica-Bold" }}>
+                {d.freigabe.ohneVorherige ? "Ohne vorherige Freigabe des Kunden ausgeführt" : "Zusatzarbeit vom Kunden vor Beginn freigegeben"}
+              </Text>
+              <Text>{d.freigabe.titel}</Text>
+              {d.freigabe.eintraege.map((e, n) => (
+                <Text key={n} style={s.klein}>
+                  {e.text}
+                </Text>
+              ))}
+            </View>
+          )}
         </View>
 
         <View style={s.abschnitt}>
@@ -125,14 +149,32 @@ function Regiebericht({ d }: { d: PdfDaten }) {
           )}
         </View>
 
-        <View style={s.unterschrift}>
+        {d.fotos && d.fotos.length > 0 && (
+          <View style={s.abschnitt} wrap={false}>
+            <Text style={s.ueberschrift}>Fotos ({d.fotos.length})</Text>
+            <View style={s.fotos}>
+              {d.fotos.map((f, n) => (
+                <Image key={n} src={{ data: f, format: "jpg" }} style={s.foto} />
+              ))}
+            </View>
+          </View>
+        )}
+
+        <View style={s.unterschrift} wrap={false}>
           <View style={s.unterschriftFeld}>
-            <Text style={s.feldname}>Monteur</Text>
-            <Text>{i.monteur ?? ""} (bestätigt per Nachricht)</Text>
+            <View style={s.unterschriftLinie}>
+              <Text style={s.feldname}>Monteur</Text>
+              <Text>{i.monteur ?? ""}</Text>
+              <Text style={s.klein}>bestätigt per Nachricht</Text>
+            </View>
           </View>
           <View style={s.unterschriftFeld}>
-            <Text style={s.feldname}>Kunde</Text>
-            <Text>{d.unterschrift ? `${d.unterschrift.name}, ${d.unterschrift.zeitpunkt}` : "Noch nicht unterschrieben"}</Text>
+            {d.unterschrift?.bild && <Image src={{ data: d.unterschrift.bild, format: "png" }} style={s.unterschriftBild} />}
+            <View style={s.unterschriftLinie}>
+              <Text style={s.feldname}>Kunde</Text>
+              <Text>{d.unterschrift ? d.unterschrift.name : "Noch nicht unterschrieben"}</Text>
+              <Text style={s.klein}>{d.unterschrift ? `${d.unterschrift.zeitpunkt} · für Version ${d.version}` : " "}</Text>
+            </View>
           </View>
         </View>
 

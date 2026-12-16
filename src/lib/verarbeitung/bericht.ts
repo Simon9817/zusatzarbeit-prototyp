@@ -403,7 +403,26 @@ export type BerichtInhalt = {
   summe_minuten: number;
   material: { bezeichnung: string; menge: number | null; einheit: string | null }[];
   material_keins: boolean;
+  /** Speicherpfade der Fotos (ohne Standortdaten). Ältere Versionen haben das Feld nicht. */
+  fotos?: string[];
 };
+
+export async function berichtFotos(db: SupabaseClient, betriebId: string, berichtId: string) {
+  const { data: verkn } = await db.from("bericht_nachrichten").select("nachricht_id").eq("betrieb_id", betriebId).eq("bericht_id", berichtId);
+  const ids = (verkn ?? []).map((v) => v.nachricht_id as string);
+  // Fotos der zugehörigen Zusatzarbeit (z. B. Zustand vorher) gehören dazu.
+  const { data: zusatz } = await db.from("zusatzarbeiten").select("foto_nachrichten").eq("betrieb_id", betriebId).eq("bericht_id", berichtId);
+  for (const z of zusatz ?? []) for (const id of (z.foto_nachrichten as string[]) ?? []) if (!ids.includes(id)) ids.push(id);
+  if (!ids.length) return [] as { id: string; pfad: string; nachricht_id: string }[];
+  const { data } = await db
+    .from("medien")
+    .select("id, speicher_pfad, nachricht_id, erstellt_am")
+    .eq("betrieb_id", betriebId)
+    .eq("art", "foto")
+    .in("nachricht_id", ids)
+    .order("erstellt_am");
+  return (data ?? []).map((m) => ({ id: m.id as string, pfad: m.speicher_pfad as string, nachricht_id: m.nachricht_id as string }));
+}
 
 export async function inhaltErstellen(db: SupabaseClient, betriebId: string, berichtId: string): Promise<BerichtInhalt> {
   const { data, error } = await db
@@ -436,6 +455,7 @@ export async function inhaltErstellen(db: SupabaseClient, betriebId: string, ber
     summe_minuten: summeMinuten(pos.stunden),
     material: pos.material.map((m) => ({ bezeichnung: m.bezeichnung, menge: m.menge === null ? null : Number(m.menge), einheit: m.einheit })),
     material_keins: data.material_keins,
+    fotos: (await berichtFotos(db, betriebId, berichtId)).map((f) => f.pfad),
   };
 }
 

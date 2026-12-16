@@ -3,10 +3,10 @@ import Link from "next/link";
 import { nutzerDb, sitzung } from "@/lib/db/server";
 import { env } from "@/lib/env";
 import { LiveAktualisierung } from "@/components/live";
-import { BerichtStempel } from "@/components/status";
+import { BerichtStempel, OhneFreigabe, ZusatzStempel } from "@/components/status";
 import { LeerZustand } from "@/components/leer";
-import { datumDeutsch, minutenAlsText } from "@/lib/domain/zeit";
-import type { BerichtStatus } from "@/lib/domain/zustaende";
+import { datumDeutsch, minutenAlsText, seit } from "@/lib/domain/zeit";
+import type { BerichtStatus, ZusatzarbeitStatus } from "@/lib/domain/zustaende";
 import { auftragNeuStarten } from "../aktionen";
 
 export const metadata: Metadata = { title: "Heute" };
@@ -23,11 +23,22 @@ type Zeile = {
   stunden: { dauer_minuten: number }[];
 };
 
+type ZZeile = {
+  id: string;
+  titel: string;
+  status: ZusatzarbeitStatus;
+  ohne_vorherige_freigabe: boolean;
+  freigabe_angefragt_am: string | null;
+  erstellt_am: string;
+  baustellen: { bezeichnung: string; kunden: { name: string } };
+  mitarbeiter: { name: string } | null;
+};
+
 export default async function Heute() {
   const s = await sitzung();
   const db = await nutzerDb();
   const e = env();
-  const [{ data: berichte }, { data: fehler }] = await Promise.all([
+  const [{ data: berichte }, { data: fehler }, { data: zusatz }] = await Promise.all([
     db
       .from("berichte")
       .select("id, status, art, datum, version, aktualisiert_am, baustellen(bezeichnung, kunden(name)), mitarbeiter(name), stunden(dauer_minuten)")
@@ -41,12 +52,22 @@ export default async function Heute() {
       .eq("betrieb_id", s.betriebId)
       .eq("status", "fehler")
       .order("erstellt_am"),
+    db
+      .from("zusatzarbeiten")
+      .select("id, titel, status, ohne_vorherige_freigabe, freigabe_angefragt_am, erstellt_am, baustellen(bezeichnung, kunden(name)), mitarbeiter(name)")
+      .eq("betrieb_id", s.betriebId)
+      .or("status.in.(beim_kunden,keine_antwort),and(ohne_vorherige_freigabe.eq.true,status.in.(erledigt,unterschrieben))")
+      .order("erstellt_am"),
   ]);
+  const zs = (zusatz ?? []) as unknown as ZZeile[];
+  const fehlendeFreigabe = zs.filter((x) => x.status === "beim_kunden" || x.status === "keine_antwort");
+  const ohneFreigabe = zs.filter((x) => x.ohne_vorherige_freigabe && (x.status === "erledigt" || x.status === "unterschrieben"));
   const liste = (berichte ?? []) as unknown as Zeile[];
-  const zuPruefen = liste.filter((b) => b.status === "bestaetigt" || b.status === "unterschrieben");
+  const fehlendeUnterschrift = liste.filter((b) => b.art === "regie" && b.status === "bestaetigt");
+  const zuPruefen = liste.filter((b) => b.status === "unterschrieben" || (b.art !== "regie" && b.status === "bestaetigt"));
   const abrechnungsbereit = liste.filter((b) => b.status === "geprueft");
   const offen = liste.filter((b) => b.status === "entwurf");
-  const nichtsZuTun = !fehler?.length && !zuPruefen.length;
+  const nichtsZuTun = !fehler?.length && !zuPruefen.length && !fehlendeFreigabe.length && !fehlendeUnterschrift.length && !ohneFreigabe.length;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6">
@@ -54,7 +75,7 @@ export default async function Heute() {
         url={e.NEXT_PUBLIC_SUPABASE_URL}
         schluessel={e.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
         betriebId={s.betriebId}
-        tabellen={["berichte", "verarbeitung_jobs", "stunden", "material"]}
+        tabellen={["berichte", "verarbeitung_jobs", "stunden", "material", "zusatzarbeiten", "unterschriften", "freigaben"]}
       />
       <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
         <div>
@@ -90,6 +111,24 @@ export default async function Heute() {
               </li>
             ))}
           </ul>
+        </Abschnitt>
+      )}
+
+      {fehlendeFreigabe.length > 0 && (
+        <Abschnitt titel="Fehlende Freigabe" anzahl={fehlendeFreigabe.length} signal>
+          <ZusatzListe liste={fehlendeFreigabe} />
+        </Abschnitt>
+      )}
+
+      {ohneFreigabe.length > 0 && (
+        <Abschnitt titel="Ohne vorherige Freigabe ausgeführt" anzahl={ohneFreigabe.length} signal>
+          <ZusatzListe liste={ohneFreigabe} />
+        </Abschnitt>
+      )}
+
+      {fehlendeUnterschrift.length > 0 && (
+        <Abschnitt titel="Fehlende Unterschrift" anzahl={fehlendeUnterschrift.length} signal>
+          <BerichtListe liste={fehlendeUnterschrift} handlung="Ansehen" />
         </Abschnitt>
       )}
 
@@ -148,7 +187,7 @@ function BerichtListe({ liste, handlung }: { liste: Zeile[]; handlung: string })
           <li key={b.id}>
             <Link
               href={`/berichte/${b.id}`}
-              className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 no-underline hover:bg-durchschlag-hell sm:grid-cols-[1fr_8rem_10rem_auto]"
+              className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 no-underline hover:bg-durchschlag-hell sm:grid-cols-[1fr_8rem_14rem_auto]"
             >
               <div className="min-w-0">
                 <p className="truncate font-semibold">{b.baustellen.kunden.name}</p>
@@ -170,6 +209,33 @@ function BerichtListe({ liste, handlung }: { liste: Zeile[]; handlung: string })
           </li>
         );
       })}
+    </ul>
+  );
+}
+
+function ZusatzListe({ liste }: { liste: ZZeile[] }) {
+  return (
+    <ul className="divide-y divide-linie">
+      {liste.map((z) => (
+        <li key={z.id}>
+          <Link
+            href={`/zusatzarbeiten/${z.id}`}
+            className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 no-underline hover:bg-durchschlag-hell sm:grid-cols-[1fr_14rem_auto]"
+          >
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{z.baustellen.kunden.name}</p>
+              <p className="truncate text-sm text-tinte-2">
+                {z.titel} · {z.mitarbeiter?.name ?? "–"}
+              </p>
+            </div>
+            <div className="hidden flex-wrap items-center gap-2 sm:flex">
+              {z.ohne_vorherige_freigabe ? <OhneFreigabe /> : <ZusatzStempel status={z.status} />}
+              {z.status === "beim_kunden" && z.freigabe_angefragt_am && <span className="text-sm text-tinte-2">seit {seit(z.freigabe_angefragt_am)}</span>}
+            </div>
+            <span className="knopf min-h-10 px-3 text-sm">Ansehen</span>
+          </Link>
+        </li>
+      ))}
     </ul>
   );
 }

@@ -75,3 +75,16 @@ export function datumDeutsch(iso: string): string {
   const [j, m, t] = iso.split("-");
   return `${t}.${m}.${j}`;
 }
+
+/** "seit 3 Std." – grobe Wartezeit für Listen. */
+export function seit(iso: string, jetzt = Date.now()) {
+  const min = Math.max(0, Math.round((jetzt - new Date(iso).getTime()) / 60000));
+  if (min < 60) return `${min} Min.`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} Std.`;
+  return `${Math.round(h / 24)} Tagen`;
+}
+
+export function istVorbei(iso: string, jetzt = Date.now()) {
+  return new Date(iso).getTime() < jetzt;
+}

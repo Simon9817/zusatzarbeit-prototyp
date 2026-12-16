@@ -5,11 +5,16 @@ import { z } from "zod";
 import { nutzerDb, sitzung } from "@/lib/db/server";
 import { env } from "@/lib/env";
 import { LiveAktualisierung } from "@/components/live";
-import { BerichtStempel } from "@/components/status";
+import { BerichtStempel, OhneFreigabe, ZusatzStempel } from "@/components/status";
+import { KundenLinks } from "@/components/kundenlinks";
+import { LinkKnopf } from "@/components/link-knopf";
+import { versionsUnterschiede } from "@/lib/domain/vergleich";
+import type { BerichtInhalt } from "@/lib/verarbeitung/bericht";
+import type { ZusatzarbeitStatus } from "@/lib/domain/zustaende";
 import { LeerZustand } from "@/components/leer";
 import { datumDeutsch, minutenAlsDezimal, minutenAlsText, summeMinuten } from "@/lib/domain/zeit";
 import type { BerichtStatus } from "@/lib/domain/zustaende";
-import { berichtGeprueft } from "../../aktionen";
+import { berichtGeprueft, unterschriftLinkNeu } from "../../aktionen";
 
 export const metadata: Metadata = { title: "Bericht" };
 
@@ -42,9 +47,34 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
     db.from("stunden").select("*").eq("betrieb_id", s.betriebId).eq("bericht_id", id).order("erstellt_am"),
     db.from("material").select("*").eq("betrieb_id", s.betriebId).eq("bericht_id", id).order("erstellt_am"),
     db.from("bericht_nachrichten").select("nachricht_id").eq("betrieb_id", s.betriebId).eq("bericht_id", id),
-    db.from("bericht_versionen").select("version, hash, erstellt_von, grund, erstellt_am").eq("betrieb_id", s.betriebId).eq("bericht_id", id).order("version", { ascending: false }),
+    db.from("bericht_versionen").select("version, hash, erstellt_von, grund, erstellt_am, inhalt").eq("betrieb_id", s.betriebId).eq("bericht_id", id).order("version", { ascending: false }),
   ]);
+  const [{ data: zusatz }, { data: unterschriften }, { data: links }] = await Promise.all([
+    db.from("zusatzarbeiten").select("id, titel, status, ohne_vorherige_freigabe, foto_nachrichten, freigaben(entscheidung, name, zeitpunkt_art, entschieden_am)").eq("betrieb_id", s.betriebId).eq("bericht_id", id).limit(1).maybeSingle(),
+    db.from("unterschriften").select("bericht_version, name, unterschrieben_am, version_hash").eq("betrieb_id", s.betriebId).eq("bericht_id", id).order("bericht_version", { ascending: false }),
+    db.from("kundenlinks").select("id, zweck, bericht_version, gueltig_bis, widerrufen_am, zuletzt_geoeffnet_am, erstellt_am").eq("betrieb_id", s.betriebId).eq("bericht_id", id).order("erstellt_am", { ascending: false }),
+  ]);
+  const za = zusatz as unknown as {
+    id: string;
+    titel: string;
+    status: ZusatzarbeitStatus;
+    ohne_vorherige_freigabe: boolean;
+    foto_nachrichten: string[];
+    freigaben: { entscheidung: string; name: string; zeitpunkt_art: string; entschieden_am: string }[];
+  } | null;
+  const unterschriebeneVersionen = (unterschriften ?? []).map((u) => u.bericht_version as number);
+  const aktuelleUnterschrift = (unterschriften ?? []).find((u) => u.bericht_version === bericht.version);
   const ids = (verkn ?? []).map((v) => v.nachricht_id as string);
+  const fotoIds = [...ids, ...(((zusatz as { foto_nachrichten?: string[] } | null)?.foto_nachrichten) ?? [])];
+  const { data: fotoMedien } = await db
+    .from("medien")
+    .select("speicher_pfad")
+    .eq("betrieb_id", s.betriebId)
+    .eq("art", "foto")
+    .in("nachricht_id", fotoIds.length ? fotoIds : ["00000000-0000-0000-0000-000000000000"]);
+  const { data: fotoUrls } = fotoMedien?.length
+    ? await db.storage.from("medien").createSignedUrls(fotoMedien.map((m) => m.speicher_pfad), 600)
+    : { data: [] };
   const { data: eingehend } = await db
     .from("nachrichten")
     .select("id, richtung, typ, text, transkript, empfangen_am, roh")
@@ -101,7 +131,10 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
               </h1>
               <p className="text-tinte-2">{bs.bezeichnung}</p>
             </div>
-            <BerichtStempel status={status} />
+            <div className="flex flex-col items-start gap-2 sm:items-end">
+              <BerichtStempel status={status} />
+              {za?.ohne_vorherige_freigabe && <OhneFreigabe />}
+            </div>
           </header>
 
           <dl className="zeile grid grid-cols-2 sm:grid-cols-4">
@@ -114,7 +147,7 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
             <h2 className="feldname mb-1">Ausgeführte Arbeit</h2>
             {bericht.taetigkeit ? (
               <p className="text-lg">
-                {bericht.taetigkeit} <QuelleLink refId="taetigkeit" />
+                {bericht.taetigkeit} {bericht.taetigkeit_quelle_id ? <QuelleLink refId="taetigkeit" /> : <ImBuero />}
               </p>
             ) : (
               <p className="text-tinte-3">Noch nicht angegeben</p>
@@ -124,7 +157,48 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
                 <strong>Behinderung:</strong> {bericht.behinderung}
               </p>
             )}
+            {bericht.art === "regie" && (
+              <div className={`mt-3 border-l-4 p-3 text-sm ${za && !za.ohne_vorherige_freigabe ? "border-ok bg-ok-hell" : "border-signal bg-signal-hell"}`}>
+                {za ? (
+                  <>
+                    <p className="flex flex-wrap items-center gap-2">
+                      <strong>Zusatzarbeit:</strong>
+                      <Link href={`/zusatzarbeiten/${za.id}`} className="underline underline-offset-2">
+                        {za.titel}
+                      </Link>
+                      <ZusatzStempel status={za.status} />
+                    </p>
+                    {za.freigaben.length ? (
+                      za.freigaben.map((f, i) => (
+                        <p key={i}>
+                          {f.entscheidung === "freigegeben" ? "Freigegeben" : "Abgelehnt"} {f.zeitpunkt_art === "vorher" ? "vor Beginn" : "nachträglich"} von {f.name},{" "}
+                          {new Date(f.entschieden_am).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" })}
+                        </p>
+                      ))
+                    ) : (
+                      <p>Keine Freigabe des Kunden vor Beginn.</p>
+                    )}
+                  </>
+                ) : (
+                  <p>Noch keine Zusatzarbeit zugeordnet. Bei Bestätigung wird sie als „ohne vorherige Freigabe“ angelegt.</p>
+                )}
+              </div>
+            )}
           </section>
+
+          {!!fotoUrls?.length && (
+            <section className="zeile p-4 sm:p-5">
+              <h2 className="feldname mb-2">Fotos ({fotoUrls.length}) · Standortdaten entfernt</h2>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {fotoUrls.filter((f) => f.signedUrl).map((f, i) => (
+                  <a key={i} href={f.signedUrl!} target="_blank" rel="noopener">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.signedUrl!} alt={`Foto ${i + 1}`} className="aspect-[4/3] w-full border border-linie object-cover" />
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="zeile">
             <h2 className="feldname px-4 pt-4 sm:px-5">Arbeitszeit</h2>
@@ -143,7 +217,7 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
                     {st.map((x) => (
                       <tr key={x.id} id={`wert-stunden-${x.id}`} className="zeile last:border-0">
                         <td className="px-4 py-3 sm:px-5">
-                          {x.mitarbeiter_name} <QuelleLink refId={`stunden-${x.id}`} />
+                          {x.mitarbeiter_name} {x.quelle_nachricht_id ? <QuelleLink refId={`stunden-${x.id}`} /> : <ImBuero />}
                           {x.unsicher && <Unsicher />}
                         </td>
                         <td className="zahl whitespace-nowrap px-2 py-3">{x.von && x.bis ? `${x.von.slice(0, 5)}–${x.bis.slice(0, 5)}` : "–"}</td>
@@ -181,7 +255,7 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
                   {ma.map((x) => (
                     <tr key={x.id} id={`wert-material-${x.id}`} className="zeile last:border-0">
                       <td className="px-4 py-3 sm:px-5">
-                        {x.bezeichnung} <QuelleLink refId={`material-${x.id}`} />
+                        {x.bezeichnung} {x.quelle_nachricht_id ? <QuelleLink refId={`material-${x.id}`} /> : <ImBuero />}
                         {x.unsicher && <Unsicher />}
                       </td>
                       <td className="zahl px-4 py-3 text-right sm:px-5">
@@ -196,13 +270,18 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
             )}
           </section>
 
-          <footer className="flex flex-wrap gap-3 p-4 sm:p-5">
+          <footer className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
             {pruefbar && (
               <form action={berichtGeprueft.bind(null, bericht.id)}>
                 <button className="knopf knopf-signal" type="submit">
-                  Geprüft – zur Abrechnung freigeben
+                  {bericht.art === "regie" && status === "bestaetigt" ? "Ohne Unterschrift prüfen" : "Geprüft – zur Abrechnung freigeben"}
                 </button>
               </form>
+            )}
+            {status !== "entwurf" && status !== "uebergeben" && (
+              <Link className="knopf" href={`/berichte/${bericht.id}/bearbeiten`}>
+                Bearbeiten
+              </Link>
             )}
             {bericht.version > 0 ? (
               <a className="knopf" href={`/api/berichte/${bericht.id}/pdf`} target="_blank" rel="noopener">
@@ -238,20 +317,55 @@ export default async function BerichtSeite({ params }: { params: Promise<{ id: s
             </p>
           </div>
 
+          {bericht.art === "regie" && bericht.version > 0 && (
+            <div className="blatt mt-6">
+              <h2 className="zeile px-4 py-3 text-lg font-semibold">Unterschrift des Kunden</h2>
+              <div className="zeile p-4 text-sm">
+                {aktuelleUnterschrift ? (
+                  <p>
+                    <strong>{aktuelleUnterschrift.name}</strong> hat Version {bericht.version} unterschrieben,{" "}
+                    {new Date(aktuelleUnterschrift.unterschrieben_am).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" })}.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mb-3">
+                      Version {bericht.version} ist noch nicht unterschrieben.
+                      {unterschriebeneVersionen.length ? ` Unterschrieben war Version ${unterschriebeneVersionen[0]}; nach der Änderung braucht es eine neue Unterschrift.` : ""}
+                    </p>
+                    {status === "bestaetigt" && <LinkKnopf aktion={unterschriftLinkNeu.bind(null, bericht.id)} text="Neuen Link an Monteur schicken" />}
+                  </>
+                )}
+              </div>
+              <KundenLinks links={(links ?? []) as never} pfad={`/berichte/${bericht.id}`} erledigtVersionen={unterschriebeneVersionen} />
+            </div>
+          )}
+
           <div className="blatt mt-6">
             <h2 className="zeile px-4 py-3 text-lg font-semibold">Versionen</h2>
             {versionen?.length ? (
               <ol className="divide-y divide-linie">
-                {versionen.map((v) => (
+                {versionen.map((v, i) => {
+                  const vorher = versionen[i + 1];
+                  const diff = vorher ? versionsUnterschiede(vorher.inhalt as BerichtInhalt, v.inhalt as BerichtInhalt) : [];
+                  return (
                   <li key={v.version} className="px-4 py-3 text-sm">
                     <p className="font-semibold">
-                      Version {v.version} <span className="font-normal text-tinte-2">· {v.grund}</span>
+                      Version {v.version} <span className="font-normal text-tinte-2">· {v.grund} · {akteurText(v.erstellt_von)}</span>
+                      {unterschriebeneVersionen.includes(v.version) && <span className="stempel ml-2 text-ok">unterschrieben</span>}
                     </p>
+                    {diff.length > 0 && (
+                      <ul className="mt-1 list-disc pl-5 text-tinte-2">
+                        {diff.map((d) => (
+                          <li key={d}>{d}</li>
+                        ))}
+                      </ul>
+                    )}
                     <p className="zahl text-xs text-tinte-2">
                       {new Date(v.erstellt_am).toLocaleString("de-DE", { timeZone: "Europe/Berlin" })} · Prüfsumme {v.hash.slice(0, 12)}…
                     </p>
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             ) : (
               <p className="p-4 text-sm text-tinte-2">Noch keine bestätigte Version.</p>
@@ -282,6 +396,20 @@ function QuelleLink({ refId }: { refId: string }) {
       Quelle
     </a>
   );
+}
+
+function ImBuero() {
+  return (
+    <span className="stempel ml-1 align-middle text-durchschlag" title="Im Büro geändert, Grund steht in der Versionsliste">
+      Büro
+    </span>
+  );
+}
+
+function akteurText(a: string) {
+  if (a.startsWith("monteur:")) return "Monteur";
+  if (a.startsWith("buero:")) return "Büro";
+  return a;
 }
 
 function Unsicher() {

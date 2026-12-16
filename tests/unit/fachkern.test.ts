@@ -52,7 +52,7 @@ describe("Zustandsmaschinen", () => {
   it("verbietet Sprünge", () => {
     expect(() => pruefeBerichtUebergang("entwurf", "geprueft")).toThrow(UnerlaubterUebergang);
     expect(() => pruefeBerichtUebergang("uebergeben", "bestaetigt")).toThrow(UnerlaubterUebergang);
-    expect(() => pruefeZusatzarbeitUebergang("abgelehnt", "erledigt")).toThrow(UnerlaubterUebergang);
+    expect(() => pruefeZusatzarbeitUebergang("abgelehnt", "freigegeben")).toThrow(UnerlaubterUebergang);
     expect(() => pruefeZusatzarbeitUebergang("entwurf", "freigegeben")).toThrow(UnerlaubterUebergang);
   });
 });

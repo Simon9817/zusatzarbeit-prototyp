@@ -5,10 +5,11 @@ import { nutzerDb } from "@/lib/db/server";
 import { adminDb } from "@/lib/db/admin";
 import { nachrichtAnnehmen } from "@/lib/verarbeitung/eingang";
 import { auftraegeAbarbeiten } from "@/lib/verarbeitung/worker";
+import { fotoBereinigen, MAX_FOTO_BYTES } from "@/lib/verarbeitung/fotos";
 
 const Formular = z.object({
   mitarbeiterId: z.string().uuid(),
-  typ: z.enum(["text", "sprache"]),
+  typ: z.enum(["text", "sprache", "bild"]),
   text: z.string().max(4000).optional(),
   beispielTranskript: z.string().max(4000).optional(),
   /** Optional: gleiche ID zweimal senden simuliert doppelte Zustellung. */
@@ -39,13 +40,25 @@ export async function POST(request: Request) {
   if (!ma) return Response.json({ fehler: "Mitarbeiter nicht gefunden" }, { status: 404 });
 
   const audio = form.get("audio");
+  const foto = form.get("foto");
+  let fotoDaten: Buffer | null = null;
+  if (eingabe.data.typ === "bild") {
+    if (!(foto instanceof File) || foto.size === 0) return Response.json({ fehler: "Kein Foto" }, { status: 400 });
+    if (foto.size > MAX_FOTO_BYTES) return Response.json({ fehler: "Foto zu groß" }, { status: 413 });
+    try {
+      // Standort und andere Metadaten werden vor dem Speichern entfernt.
+      fotoDaten = await fotoBereinigen(new Uint8Array(await foto.arrayBuffer()));
+    } catch {
+      return Response.json({ fehler: "Das Foto konnte nicht gelesen werden" }, { status: 400 });
+    }
+  }
   const admin = adminDb();
   const ergebnis = await nachrichtAnnehmen(admin, {
     kanal: "simulator",
     anbieterId: eingabe.data.anbieterId ? `sim-${ma.id}-${eingabe.data.anbieterId}` : `sim-${randomUUID()}`,
     von: ma.telefon,
     typ: eingabe.data.typ,
-    text: eingabe.data.typ === "text" ? (eingabe.data.text ?? "") : null,
+    text: eingabe.data.typ === "sprache" ? null : eingabe.data.text?.trim() || (eingabe.data.typ === "text" ? "" : null),
     beispielTranskript: eingabe.data.beispielTranskript,
   });
   if (ergebnis.status === "unbekannt") return Response.json({ fehler: "Nummer unbekannt" }, { status: 404 });
@@ -61,6 +74,20 @@ export async function POST(request: Request) {
       speicher_pfad: pfad,
       mime: audio.type || "audio/webm",
       groesse_bytes: audio.size,
+    });
+  }
+
+  if (ergebnis.status === "angenommen" && fotoDaten) {
+    const pfad = `${ma.betrieb_id}/fotos/${ergebnis.nachrichtId}.jpg`;
+    await admin.storage.from("medien").upload(pfad, fotoDaten, { contentType: "image/jpeg" });
+    await admin.from("medien").insert({
+      betrieb_id: ma.betrieb_id,
+      nachricht_id: ergebnis.nachrichtId,
+      art: "foto",
+      speicher_pfad: pfad,
+      mime: "image/jpeg",
+      groesse_bytes: fotoDaten.length,
+      standort_entfernt: true,
     });
   }
 

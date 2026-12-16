@@ -116,24 +116,51 @@ function findeMaterial(text: string): KiMaterial[] {
 }
 
 function findeBaustelle(text: string, e: KiEingabe): { hinweis: string | null; ids: string[] } {
-  const ids = new Set<string>();
-  let hinweis: string | null = null;
+  // Je Baustelle zählen, wie viele ihrer Begriffe vorkommen; nur die besten bleiben Kandidaten.
+  const treffer: { id: string; punkte: number; hinweis: string }[] = [];
   for (const b of e.baustellen) {
-    const begriffe = [b.kunde, b.bezeichnung, ...b.suchbegriffe]
+    const begriffe = [...new Set([b.kunde, b.bezeichnung, ...b.suchbegriffe]
       .flatMap((s) => s.split(/[,|]/))
       .map((s) => s.replace(/^(familie|fam\.|herr|frau|firma)\s+/i, "").trim())
-      .filter((s) => s.length >= 4);
+      .filter((s) => s.length >= 4))];
+    let punkte = 0;
+    let hinweis: string | null = null;
     for (const begriff of begriffe) {
       const re = new RegExp(`\\b(?:bei|beim|in der|im|am)?\\s*${begriff.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
       const m = re.exec(text);
       if (m) {
-        ids.add(b.id);
+        punkte++;
         hinweis ??= m[0].trim();
-        break;
       }
     }
+    if (punkte && hinweis) treffer.push({ id: b.id, punkte, hinweis });
   }
-  return { hinweis, ids: [...ids] };
+  if (!treffer.length) return { hinweis: null, ids: [] };
+  const max = Math.max(...treffer.map((t) => t.punkte));
+  const beste = treffer.filter((t) => t.punkte === max);
+  // Mehrere Baustellen mit verschiedenen Kunden in einer Nachricht bleiben alle erhalten (Aufteilung).
+  const ids = beste.length === 1 && treffer.some((t) => t.punkte < max && !sameKunde(e, t.id, beste[0].id)) ? treffer.map((t) => t.id) : beste.map((t) => t.id);
+  return { hinweis: beste[0].hinweis, ids };
+}
+
+function sameKunde(e: KiEingabe, a: string, b: string) {
+  return e.baustellen.find((x) => x.id === a)?.kunde === e.baustellen.find((x) => x.id === b)?.kunde;
+}
+
+const INFINITIV: Record<string, string> = {
+  erneuert: "erneuern", getauscht: "tauschen", ausgetauscht: "austauschen", ersetzt: "ersetzen", gemacht: "machen",
+  verlegt: "verlegen", repariert: "reparieren", installiert: "installieren", montiert: "montieren", gelegt: "legen",
+  gesetzt: "setzen", abgedichtet: "abdichten", nachgerüstet: "nachrüsten", gezogen: "ziehen", eingebaut: "einbauen",
+  angeschlossen: "anschließen", geöffnet: "öffnen", freigelegt: "freilegen", aufgestemmt: "aufstemmen", gespült: "spülen",
+};
+
+/** "Bei Berger muss die alte Verteilung erneuert werden" → "Alte Verteilung erneuern" */
+export function zusatzTitel(satz: string): string {
+  let t = satz.replace(/^(?:bei|beim)\s+\S+\s+/i, "").replace(/\b(?:weil|da|wegen)\b.*$/i, "").trim();
+  const m = /^(?:.*?\b)?(?:muss|müsste|sollte|braucht)\s+(?:man\s+)?(?:noch\s+)?(?:die|der|das|den|eine?n?)?\s*(.+?)\s+(\S+)\s+werden\b/i.exec(t);
+  if (m) t = `${m[1]} ${INFINITIV[m[2].toLowerCase()] ?? m[2]}`;
+  t = t.replace(/[,\s]+$/, "");
+  return grossAnfang(t);
 }
 
 function grossAnfang(s: string) {
@@ -180,13 +207,31 @@ export function werteAus(e: KiEingabe): KiAuswertung {
   }
 
   const baustelle = findeBaustelle(text, e);
+  // Zwei Baustellen in einer Nachricht: in Abschnitte je Baustelle teilen.
+  if (baustelle.ids.length >= 2) {
+    const abschnitte: string[] = [];
+    for (const satz of saetze(text)) {
+      const nennt = findeBaustelle(satz.text, e).ids.length > 0;
+      if (nennt || abschnitte.length === 0) abschnitte.push(satz.text);
+      else abschnitte[abschnitte.length - 1] += `. ${satz.text}`;
+    }
+    if (abschnitte.length >= 2) {
+      const teile = abschnitte.map((t) => werteAus({ ...e, nachricht: t }));
+      const vorgaenge = teile.flatMap((t) => t.vorgaenge);
+      if (vorgaenge.length >= 2) {
+        // Zitate müssen im Original stehen; zusammengesetzte Abschnitte nur über ihre Einzelsätze.
+        return { absicht: teile.some((t) => t.absicht === "bericht") ? "bericht" : teile[0].absicht, vorgaenge, korrekturen: [], unklar: null };
+      }
+    }
+  }
   const stunden = findeStunden(text);
   const material = findeMaterial(text);
   const keinMaterial = /kein(?:en)?\s+material|nix verbaut|nichts verbaut|ohne material/i.test(text);
   const taetigkeitSatz = saetze(text).find((s) => TAETIGKEIT_VERBEN.test(s.text) && !/^\s*(\d|kein)/i.test(s.text));
   const behinderungSatz = saetze(text).find((s) => /(konnte(?:n)? nicht|gewartet|warten müssen|nicht fertig|kein zugang|behindert)/i.test(s.text));
   const vorherSatz = saetze(text).find((s) => ZUSATZ_VORHER.test(s.text));
-  const schonErledigt = ERLEDIGT.test(text);
+  // Partizip im "muss ... werden"-Satz heißt nicht, dass die Arbeit schon gemacht ist.
+  const schonErledigt = /schon erledigt|bereits (?:gemacht|erledigt)/i.test(text) || ERLEDIGT.test(vorherSatz ? text.replace(vorherSatz.text, "") : text);
 
   const hatInhalt =
     baustelle.ids.length > 0 || stunden.length > 0 || material.length > 0 || keinMaterial || taetigkeitSatz || vorherSatz;
@@ -197,10 +242,14 @@ export function werteAus(e: KiEingabe): KiAuswertung {
     return leer;
   }
 
+  const grundTeil =
+    /\b(?:weil|da|wegen)\b\s*(.+)$/i.exec(vorherSatz?.text ?? "")?.[1] ??
+    saetze(text).find((s) => /^grund\b|kaputt|defekt|undicht|marode|veraltet|nicht mehr|keine?n?\s+(?:fi|schutz)/i.test(s.text) && s !== vorherSatz)?.text.replace(/^grund\s*:?\s*/i, "") ??
+    null;
   const zusatz = vorherSatz
     ? {
-        titel: vorherSatz.text.replace(/^(bei|beim)\s+\S+\s+/i, ""),
-        grund: null,
+        titel: zusatzTitel(vorherSatz.text),
+        grund: grundTeil ? grossAnfang(grundTeil.trim()) : null,
         geschaetzte_stunden_genannt: stunden[0]?.dauer_stunden_genannt ?? null,
         material_hinweis: /material/i.test(text) ? "Material laut Monteur" : null,
         schon_erledigt: schonErledigt,
@@ -215,7 +264,14 @@ export function werteAus(e: KiEingabe): KiAuswertung {
     baustelle_kandidaten: baustelle.ids,
     art: vorherNochOffen ? "zusatzarbeit_vorher" : e.erwartet ? "regie" : "regie",
     taetigkeit: taetigkeitSatz && !vorherNochOffen
-      ? { text: grossAnfang(taetigkeitSatz.text.replace(/^(bei|beim)\s+\S+\s+/i, "")), zitat: taetigkeitSatz.text, unsicher: false }
+      ? (() => {
+          // Nur die Beschreibung, ohne angehängte Zeiten und Mengen ("…, 8 bis 12 Uhr, 1 FI …").
+          const teile = taetigkeitSatz.text.split(/,(?!\d)/);
+          let n = 1;
+          while (n < teile.length && !/\d|\buhr\b|stunde/i.test(teile[n])) n++;
+          const zitat = teile.slice(0, n).join(",").trim();
+          return { text: grossAnfang(zitat.replace(/^(?:danach\s+|dann\s+)?(bei|beim)\s+\S+\s+/i, "")), zitat, unsicher: false };
+        })()
       : null,
     stunden: vorherNochOffen ? [] : stunden,
     material: vorherNochOffen ? [] : material,

@@ -23,9 +23,9 @@ test("Elektro: Nachricht → Regiebericht → Büro → PDF", async ({ page }) =
 
   await schreibe(page, "ja passt", /Gespeichert/);
 
-  // Büro sieht den Bericht unter "Zu prüfen"
+  // Regiebericht ohne Unterschrift: Büro sieht ihn unter "Fehlende Unterschrift"
   await page.goto("/heute");
-  const zuPruefen = page.getByRole("region", { name: /Zu prüfen/ });
+  const zuPruefen = page.getByRole("region", { name: /Fehlende Unterschrift/ });
   await expect(zuPruefen).toContainText("Familie Berger");
   await zuPruefen.getByRole("link").first().click();
 
@@ -51,7 +51,7 @@ test("Elektro: Nachricht → Regiebericht → Büro → PDF", async ({ page }) =
   expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
 
   // Büro gibt zur Abrechnung frei
-  await page.getByRole("button", { name: /Geprüft/ }).click();
+  await page.getByRole("button", { name: "Ohne Unterschrift prüfen" }).click();
   await expect(page.getByText("Geprüft, abrechnungsbereit").first()).toBeVisible();
 });
 

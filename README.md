@@ -5,17 +5,20 @@ Kern: **Zusatzarbeit freigeben lassen → dokumentieren → unterschreiben → a
 
 „Regiebuch“ ist ein Arbeitsname. Alle Daten in diesem Projekt sind erfunden.
 
-## Stand: Etappe 2 (Durchstich Elektro)
+## Stand: Etappe 3 (Freigabe, Kundenlink, Unterschrift, Versionen)
 
 | Funktioniert | Platzhalter / folgt |
 |---|---|
-| Chat-Simulator: Monteur schreibt, Bot fragt nach, fasst zusammen, Monteur bestätigt | Freigabe-Link und Unterschrift des Kunden (Etappe 3) |
-| Regiebericht mit Zeit, Material, Korrekturen („es waren 20 Meter, nicht 18“) | Bearbeiten im Büro, Versionsvergleich (Etappe 3) |
-| Mehrdeutige Baustelle: Auswahl 1–3 | Tagesbericht, Stunden, Suche, Export CSV/HERO, Einstellungen (Etappe 4) |
-| Büro: „Heute“ und Bericht neben der Originalnachricht, live aktualisiert | Demo-Modus mit geteiltem Bildschirm, Testsatz (Etappe 5) |
-| Jede Angabe verweist auf ihre Textstelle in der Originalnachricht | Fotos im Bericht (Etappe 3/4) |
-| PDF des Regieberichts (A4) mit Version und Prüfsumme | WhatsApp (Etappe 6) |
-| Betriebe getrennt durch Row Level Security, per Test belegt | |
+| Monteur meldet Zusatzarbeit vor Beginn, bestätigt den Entwurf, bekommt einen Freigabe-Link für den Kunden | Stunden-Wochenansicht, Suche, Export CSV/HERO, Rechnungsentwurf (Etappe 4) |
+| Kunde gibt auf dem Handy frei oder lehnt ab (ohne Konto, Sie-Form); Monteur erfährt es sofort im Chat | Einstellungen: Firmendaten, Logo, Mitarbeiter, Sätze, Materialliste, Pflichtfelder (Etappe 4) |
+| Regiebericht wird mit der Zusatzarbeit verknüpft. Ohne Freigabe vor Beginn: dauerhaft „ohne vorherige Freigabe“ | Tagesbericht-Ablauf und SHK-Fälle in der Breite (Etappe 4) |
+| Unterschrift-Link nach Bestätigung durch den Monteur; Unterschrift gilt genau für eine Berichtsversion (Prüfsumme, Name, Zeit) | Demo-Modus mit geteiltem Bildschirm, Testsatz mit 30 Nachrichten (Etappe 5) |
+| Änderung nach Unterschrift (Monteur per Nachricht oder Büro) erzeugt neue Version, alter Link wird ungültig, neue Unterschrift nötig | Automatische Erinnerung, wenn der Kunde nicht antwortet (heute: Büro markiert „Kunde antwortet nicht“) |
+| Büro: Bericht bearbeiten neben den Originalnachrichten, Grund ist Pflicht; Versionsliste mit Unterschieden | Löschfunktion je Kunde/Baustelle in der Oberfläche, einstellbare Aufbewahrung (Etappe 4) |
+| Heute: fehlende Freigabe, ohne vorherige Freigabe, fehlende Unterschrift, zu prüfen, abrechnungsbereit | WhatsApp (Etappe 6) |
+| Zusatzarbeiten-Liste nach Status, Detail mit Entscheidung, Links (zurückziehen, neu schicken), Verlauf | |
+| Fotos: Standortdaten und andere Metadaten werden vor dem Speichern entfernt; Fotos im Bericht, auf der Kundenseite und im PDF | |
+| PDF mit Freigabe-Vermerk, Fotos und Unterschrift; Kunde lädt eine Kopie herunter | |
 
 **Beispielmodus:** Ohne API-Schlüssel wertet eine einfache Mustererkennung die Nachrichten aus. Das ist keine KI und versteht nur klar formulierte Nachrichten. Jede Bot-Antwort und die Büro-Ansicht sind dann gekennzeichnet. Mit `ANTHROPIC_API_KEY` läuft die echte Auswertung mit `claude-sonnet-5-5`.
 
@@ -63,7 +66,7 @@ npm test                  # Fachkern + Mandantentrennung (braucht lokale Supabas
 npm run test:e2e          # Kernablauf im Browser, Desktop 1440 px und Handy 390 px
 ```
 
-Ergebnis Etappe 2: 54 Unit- und Integrationstests, 8 Browser-Tests grün.
+Ergebnis Etappe 3: 63 Unit- und Integrationstests, 16 Browser-Tests (8 Abläufe je bei 1440 px und 390 px) grün.
 
 ## Aufbau
 
@@ -71,9 +74,10 @@ Ergebnis Etappe 2: 54 Unit- und Integrationstests, 8 Browser-Tests grün.
 src/lib/domain/        Zustandsmaschinen, Zeitrechnung, Prüfsumme, Zahlenprüfung
 src/lib/ki/            Schema und Anweisung für die KI-Auswertung
 src/lib/providers/     austauschbare Adapter: ai/, speech/, messaging/
-src/lib/verarbeitung/  Eingang (Dubletten), Auftragsreihenfolge, Dialog mit dem Monteur, Bericht
+src/lib/verarbeitung/  Eingang (Dubletten), Auftragsreihenfolge, Dialog, Bericht, Zusatzarbeit, Kundenlinks, Unterschrift, Fotos
 src/lib/pdf/           PDF Regiebericht
 src/app/(buero)/       Büro-Oberfläche
+src/app/k/[token]/     Kundenseite (Freigabe, Unterschrift, PDF-Kopie), ohne Konto
 supabase/migrations/   Datenbankschema mit Row Level Security
 tests/                 unit/, integration/ (Mandanten), e2e/ (Playwright)
 docs/PLAN.md           Plan aus Etappe 1
@@ -85,3 +89,6 @@ Regeln im Code, die nicht verhandelbar sind:
 - Jede Angabe muss mit ihrem wörtlichen Zitat in der Nachricht stehen, und jede Zahl muss im Zitat vorkommen. Sonst wird sie verworfen und nachgefragt (`src/lib/domain/zahlen.ts`).
 - Originalnachrichten und Berichtsversionen sind per Datenbank-Trigger unveränderlich.
 - Statuswechsel nur über `src/lib/domain/zustaende.ts`.
+- Kundenlinks: 32 Zufallsbytes, gespeichert wird nur der Hash. Freigabe-Link 7 Tage, Unterschrift-Link 14 Tage gültig, jederzeit zurückziehbar, genau ein Dokument.
+- Erst wenn der Monteur bestätigt hat, entsteht ein Link für den Kunden.
+- „Ohne vorherige Freigabe“ kann per Datenbank-Trigger nicht zurückgesetzt werden. Freigaben und Unterschriften sind unveränderlich.

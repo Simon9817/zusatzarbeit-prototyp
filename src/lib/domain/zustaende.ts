@@ -31,10 +31,11 @@ export type ZusatzarbeitStatus = (typeof ZUSATZARBEIT_STATUS)[number];
 
 const zusatzarbeitUebergaenge: Record<ZusatzarbeitStatus, readonly ZusatzarbeitStatus[]> = {
   entwurf: ["beim_kunden", "erledigt"],
-  beim_kunden: ["freigegeben", "abgelehnt", "keine_antwort"],
+  // "erledigt" ohne Freigabe nur mit dauerhafter Markierung "ohne vorherige Freigabe" (siehe zusatz.ts).
+  beim_kunden: ["freigegeben", "abgelehnt", "keine_antwort", "erledigt"],
   keine_antwort: ["beim_kunden", "freigegeben", "abgelehnt", "erledigt"],
   freigegeben: ["erledigt"],
-  abgelehnt: [],
+  abgelehnt: ["erledigt"],
   erledigt: ["unterschrieben", "abrechnungsbereit"],
   unterschrieben: ["abrechnungsbereit", "erledigt"],
   abrechnungsbereit: ["uebergeben", "erledigt"],
@@ -61,5 +62,17 @@ export const BERICHT_STATUS_TEXT: Record<BerichtStatus, string> = {
   bestaetigt: "Vom Monteur bestätigt",
   unterschrieben: "Vom Kunden unterschrieben",
   geprueft: "Geprüft, abrechnungsbereit",
+  uebergeben: "Übergeben",
+};
+
+export const ZUSATZARBEIT_STATUS_TEXT: Record<ZusatzarbeitStatus, string> = {
+  entwurf: "Entwurf beim Monteur",
+  beim_kunden: "Wartet auf Freigabe",
+  freigegeben: "Freigegeben",
+  abgelehnt: "Abgelehnt",
+  keine_antwort: "Keine Antwort",
+  erledigt: "Erledigt",
+  unterschrieben: "Unterschrieben",
+  abrechnungsbereit: "Abrechnungsbereit",
   uebergeben: "Übergeben",
 };

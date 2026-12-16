@@ -7,8 +7,8 @@ export const T = {
   beispielKennzeichnung: "[Beispielmodus: Antwort ohne echte KI erzeugt]",
   gespeichert: "Gespeichert. Das Büro sieht den Bericht jetzt.",
   bitteBestaetigen: "Stimmt alles? Antworte mit „ja“ oder schreib, was falsch ist.",
-  neueVersion: (v: number) =>
-    `Geändert und als Version ${v} gespeichert. Falls der Kunde schon unterschrieben hatte, braucht es eine neue Unterschrift.`,
+  neueVersion: (v: number, warUnterschrieben = false) =>
+    `Geändert und als Version ${v} gespeichert.${warUnterschrieben ? " Der Kunde hatte schon unterschrieben, die neue Version braucht eine neue Unterschrift." : ""}`,
   frage: {
     taetigkeit: "Was hast du gemacht? Ein Satz reicht.",
     stunden: "Von wann bis wann hast du gearbeitet? Zum Beispiel „7 bis 11:30, 30 Min. Pause“.",
@@ -34,6 +34,13 @@ export const T = {
   nichtsFehlt: "Es fehlt nichts. Der Bericht ist gespeichert.",
   nurNochBestaetigen: "Es fehlt nur noch deine Bestätigung. Antworte mit „ja“, wenn alles stimmt.",
   heuteLeer: "Heute hast du noch nichts gemeldet.",
-  zusatzarbeitPlatzhalter: (titel: string) =>
-    `Zusatzarbeit erkannt: ${titel}.\n[Platzhalter: Die Freigabe durch den Kunden wird in Etappe 3 gebaut.] Bitte erst nach Rücksprache mit dem Kunden anfangen.`,
+  zusatzFrage: "Passt das? Antworte mit „ja“, dann bekommst du den Freigabe-Link für den Kunden. Oder schreib, was anders ist.",
+  zusatzLink: (kunde: string, url: string) =>
+    `Freigabe-Link für ${kunde}:\n${url}\n\nZeig ihn dem Kunden auf deinem Handy oder schick ihn ihm weiter. Ich sag dir Bescheid, sobald er entschieden hat. Bitte erst nach der Freigabe anfangen.`,
+  zusatzVerworfen: "Okay, die Zusatzarbeit ist verworfen.",
+  unterschriftLink: (kunde: string, url: string) =>
+    `Link zur Unterschrift für ${kunde}:\n${url}\n\nZeig ihn dem Kunden oder schick ihn ihm weiter. Ist der Kunde nicht da, kümmert sich das Büro.`,
+  fotoZumBericht: "Foto gespeichert und dem Bericht angehängt.",
+  fotoZurZusatzarbeit: "Foto gespeichert und der Zusatzarbeit angehängt.",
+  fotoGemerkt: "Foto gespeichert. Schreib kurz dazu, wofür es ist (Baustelle, Zusatzarbeit oder Bericht).",
 };
