@@ -37,7 +37,7 @@ Du brauchst zwei kostenlose Konten. Beide kannst du mit deinem GitHub-Konto anle
    - `NEXT_PUBLIC_SUPABASE_URL` = Project URL
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` = Publishable key
    - `SUPABASE_SECRET_KEY` = Secret key
-   - `VERARBEITUNG_SCHLUESSEL` = eine lange beliebige Zeichenfolge (mind. 16 Zeichen)
+   - `VERARBEITUNG_SCHLUESSEL` kann fehlen; dann wird er aus dem Secret key abgeleitet.
    - `APP_URL` weglassen: Auf Vercel wird die Adresse automatisch erkannt. Nur bei einer eigenen Domain eintragen.
 3. **Deploy** klicken und warten, bis die Adresse erscheint.
 

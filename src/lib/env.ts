@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 const leerAlsUndefined = z
@@ -25,10 +26,14 @@ const EnvSchema = z.object({
   MISTRAL_API_KEY: leerAlsUndefined,
   MISTRAL_BASE_URL: z.string().url().default("https://api.mistral.ai"),
   SPRACH_MODELL: z.string().default("voxtral-mini-latest"),
-  VERARBEITUNG_SCHLUESSEL: z.string().min(16),
+  VERARBEITUNG_SCHLUESSEL: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined))
+    .refine((v) => v === undefined || v.length >= 16, "mindestens 16 Zeichen"),
 });
 
-export type Env = z.infer<typeof EnvSchema>;
+export type Env = z.infer<typeof EnvSchema> & { VERARBEITUNG_SCHLUESSEL: string };
 
 let cache: Env | undefined;
 
@@ -39,7 +44,14 @@ export function env(): Env {
       const felder = ergebnis.error.issues.map((i) => i.path.join(".")).join(", ");
       throw new Error(`Umgebungsvariablen fehlen oder sind ungültig: ${felder}. Siehe .env.example`);
     }
-    cache = ergebnis.data;
+    const daten = ergebnis.data;
+    // Ohne eigenen Wert: aus dem Secret key ableiten (bleibt geheim und stabil).
+    if (!daten.VERARBEITUNG_SCHLUESSEL) {
+      daten.VERARBEITUNG_SCHLUESSEL = createHash("sha256")
+        .update(`verarbeitung:${daten.SUPABASE_SECRET_KEY}`)
+        .digest("hex");
+    }
+    cache = daten as Env;
   }
   return cache;
 }
