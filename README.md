@@ -41,7 +41,7 @@ Du brauchst zwei kostenlose Konten. Beide kannst du mit deinem GitHub-Konto anle
    - `APP_URL` weglassen: Auf Vercel wird die Adresse automatisch erkannt. Nur bei einer eigenen Domain eintragen.
 3. **Deploy** klicken und warten, bis die Adresse erscheint.
 
-**Update auf eine neue Etappe:** Im Supabase **SQL Editor** die neue Datei aus `supabase/migrations/` einspielen (Etappe 4: `20261216000400_breite.sql`), danach `/einrichten` erneut aufrufen. Das setzt die Demo-Daten zurück.
+**Update auf eine neue Etappe:** Im Supabase **SQL Editor** die neue Datei aus `supabase/migrations/` einspielen (Etappe 4: `20261216000400_breite.sql`). Vorhandene Daten bleiben erhalten. `/einrichten` funktioniert nur bei leerer Datenbank; ein Knopf zum Zurücksetzen der Demo folgt in Etappe 5.
 
 **3. Demo-Daten**
 Öffne `https://<deine-adresse>/einrichten` und klicke **Demo-Daten anlegen**. Danach anmelden:
