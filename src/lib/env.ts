@@ -6,11 +6,20 @@ const leerAlsUndefined = z
   .optional()
   .transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined));
 
+// Ohne APP_URL: auf Vercel die feste Projektadresse, sonst localhost.
+function standardAdresse(): string {
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return vercel ? `https://${vercel}` : "http://localhost:3000";
+}
+
 const EnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(10),
   SUPABASE_SECRET_KEY: z.string().min(10),
-  APP_URL: z.string().url().default("http://localhost:3000"),
+  APP_URL: z.preprocess(
+    (v) => (typeof v === "string" && v.trim().length > 0 ? v.trim() : standardAdresse()),
+    z.string().url(),
+  ),
   ANTHROPIC_API_KEY: leerAlsUndefined,
   KI_MODELL: z.string().default("claude-sonnet-5-5"),
   MISTRAL_API_KEY: leerAlsUndefined,
