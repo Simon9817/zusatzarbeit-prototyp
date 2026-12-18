@@ -6,6 +6,7 @@ import { adminDb } from "@/lib/db/admin";
 import { nachrichtAnnehmen } from "@/lib/verarbeitung/eingang";
 import { auftraegeAbarbeiten } from "@/lib/verarbeitung/worker";
 import { fotoBereinigen, MAX_FOTO_BYTES } from "@/lib/verarbeitung/fotos";
+import { medienAblegen } from "@/lib/verarbeitung/medien";
 
 const Formular = z.object({
   mitarbeiterId: z.string().uuid(),
@@ -41,17 +42,20 @@ export async function POST(request: Request) {
 
   const audio = form.get("audio");
   const foto = form.get("foto");
-  let fotoDaten: Buffer | null = null;
-  if (eingabe.data.typ === "bild") {
-    if (!(foto instanceof File) || foto.size === 0) return Response.json({ fehler: "Kein Foto" }, { status: 400 });
-    if (foto.size > MAX_FOTO_BYTES) return Response.json({ fehler: "Foto zu groß" }, { status: 413 });
+  if (eingabe.data.typ === "bild" && (!(foto instanceof File) || foto.size === 0)) return Response.json({ fehler: "Kein Foto" }, { status: 400 });
+  if (foto instanceof File && foto.size > MAX_FOTO_BYTES) return Response.json({ fehler: "Foto zu groß" }, { status: 413 });
+  if (audio instanceof File && audio.size > 16 * 1024 * 1024) return Response.json({ fehler: "Aufnahme zu groß" }, { status: 413 });
+  // Foto vorab prüfen, damit ein unlesbares Bild gar nicht erst als Nachricht ankommt.
+  let fotoDaten: Uint8Array | null = null;
+  if (eingabe.data.typ === "bild" && foto instanceof File) {
+    fotoDaten = new Uint8Array(await foto.arrayBuffer());
     try {
-      // Standort und andere Metadaten werden vor dem Speichern entfernt.
-      fotoDaten = await fotoBereinigen(new Uint8Array(await foto.arrayBuffer()));
+      await fotoBereinigen(fotoDaten);
     } catch {
       return Response.json({ fehler: "Das Foto konnte nicht gelesen werden" }, { status: 400 });
     }
   }
+
   const admin = adminDb();
   const ergebnis = await nachrichtAnnehmen(admin, {
     kanal: "simulator",
@@ -63,32 +67,10 @@ export async function POST(request: Request) {
   });
   if (ergebnis.status === "unbekannt") return Response.json({ fehler: "Nummer unbekannt" }, { status: 404 });
 
-  if (ergebnis.status === "angenommen" && audio instanceof File && audio.size > 0) {
-    if (audio.size > 16 * 1024 * 1024) return Response.json({ fehler: "Aufnahme zu groß" }, { status: 413 });
-    const pfad = `${ma.betrieb_id}/sprache/${ergebnis.nachrichtId}.webm`;
-    await admin.storage.from("medien").upload(pfad, audio, { contentType: audio.type || "audio/webm" });
-    await admin.from("medien").insert({
-      betrieb_id: ma.betrieb_id,
-      nachricht_id: ergebnis.nachrichtId,
-      art: "sprache",
-      speicher_pfad: pfad,
-      mime: audio.type || "audio/webm",
-      groesse_bytes: audio.size,
-    });
-  }
-
-  if (ergebnis.status === "angenommen" && fotoDaten) {
-    const pfad = `${ma.betrieb_id}/fotos/${ergebnis.nachrichtId}.jpg`;
-    await admin.storage.from("medien").upload(pfad, fotoDaten, { contentType: "image/jpeg" });
-    await admin.from("medien").insert({
-      betrieb_id: ma.betrieb_id,
-      nachricht_id: ergebnis.nachrichtId,
-      art: "foto",
-      speicher_pfad: pfad,
-      mime: "image/jpeg",
-      groesse_bytes: fotoDaten.length,
-      standort_entfernt: true,
-    });
+  if (ergebnis.status === "angenommen") {
+    if (audio instanceof File && audio.size > 0)
+      await medienAblegen(admin, { betriebId: ma.betrieb_id, nachrichtId: ergebnis.nachrichtId, art: "sprache", daten: new Uint8Array(await audio.arrayBuffer()), mime: audio.type || "audio/webm" });
+    if (fotoDaten) await medienAblegen(admin, { betriebId: ma.betrieb_id, nachrichtId: ergebnis.nachrichtId, art: "foto", daten: fotoDaten, mime: "image/jpeg" });
   }
 
   // Sofort bestätigen, im Hintergrund verarbeiten.

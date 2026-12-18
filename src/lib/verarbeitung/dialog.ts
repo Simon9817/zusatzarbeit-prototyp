@@ -591,6 +591,7 @@ async function sprachdateiLaden(db: SupabaseClient, betriebId: string, nachricht
     .eq("art", "sprache")
     .maybeSingle();
   const beispielTranskript = typeof roh?.beispiel_transkript === "string" ? roh.beispiel_transkript : undefined;
+  const fachwoerter = await fachwoerterLaden(db, betriebId);
   if (!medium) return beispielTranskript ? { daten: new Uint8Array(), mime: "audio/ogg", dateiname: "beispiel.ogg", beispielTranskript } : null;
   const { data } = await db.storage.from("medien").download(medium.speicher_pfad);
   if (!data) return null;
@@ -599,7 +600,23 @@ async function sprachdateiLaden(db: SupabaseClient, betriebId: string, nachricht
     mime: medium.mime,
     dateiname: medium.speicher_pfad.split("/").pop() ?? "audio",
     beispielTranskript,
+    fachwoerter,
   };
+}
+
+/** Materialien, Kunden, Baustellen-Stichwörter und Mitarbeiter des Betriebs als Hilfe für die Spracherkennung. */
+export async function fachwoerterLaden(db: SupabaseClient, betriebId: string): Promise<string[]> {
+  const [{ data: mat }, { data: bs }, { data: ma }] = await Promise.all([
+    db.from("materialliste").select("bezeichnung").eq("betrieb_id", betriebId).limit(60),
+    db.from("baustellen").select("suchbegriffe, kunden(name)").eq("betrieb_id", betriebId).eq("status", "aktiv").limit(30),
+    db.from("mitarbeiter").select("name").eq("betrieb_id", betriebId).eq("aktiv", true).limit(30),
+  ]);
+  const woerter = [
+    ...(mat ?? []).map((m) => m.bezeichnung as string),
+    ...(bs ?? []).flatMap((b) => [...((b.suchbegriffe as string[] | null) ?? []), (b.kunden as unknown as { name: string } | null)?.name ?? ""]),
+    ...(ma ?? []).map((m) => (m.name as string).split(" ")[0]),
+  ];
+  return [...new Set(woerter.map((w) => w.trim()).filter((w) => w.length >= 2))].slice(0, 100);
 }
 
 /** Speichert den Gesprächszustand und verschickt die Antworten. */

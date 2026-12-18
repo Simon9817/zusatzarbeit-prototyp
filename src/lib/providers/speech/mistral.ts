@@ -18,6 +18,8 @@ export class MistralSpeechProvider implements SpeechProvider {
     form.append("file", new Blob([new Uint8Array(audio.daten)], { type: audio.mime }), audio.dateiname);
     form.append("model", this.modell);
     form.append("language", "de");
+    // Fachwörter als einzelne Einträge (context_bias), höchstens 100.
+    for (const w of (audio.fachwoerter ?? []).slice(0, 100)) form.append("context_bias", w);
     try {
       const res = await fetch(`${this.baseUrl}/v1/audio/transcriptions`, {
         method: "POST",

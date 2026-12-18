@@ -53,6 +53,8 @@ test("Kernablauf Elektro: Freigabe vor Beginn → Regiebericht → Unterschrift 
   await kunde.getByLabel("Ihr Name").fill("Petra Berger");
   await kunde.getByRole("button", { name: "Freigeben" }).click();
   await expect(kunde.getByText("Vielen Dank, die Arbeit ist freigegeben")).toBeVisible();
+  const bestaetigung = await kunde.request.get(`${(await kunde.getByRole("link", { name: "Bestätigung als PDF herunterladen" }).getAttribute("href"))!}`);
+  expect((await bestaetigung.body()).subarray(0, 4).toString()).toBe("%PDF");
 
   // Monteur sofort informiert
   await expect(page.getByLabel("Chatverlauf").locator("li").first()).toContainText("Freigabe da: Petra Berger", { timeout: 15_000 });

@@ -5,6 +5,7 @@ import { AktionFormular, Feld } from "@/components/aktion-formular";
 import { centZuEingabe } from "@/lib/domain/geld-eingabe";
 import {
   aufbewahrungSpeichern,
+  fristSpeichern,
   firmaSpeichern,
   logoEntfernen,
   logoHochladen,
@@ -31,7 +32,7 @@ export default async function Einstellungen() {
   const s = await sitzung();
   const db = await nutzerDb();
   const [{ data: b }, { data: ma }, { data: mat }, { data: kunden }] = await Promise.all([
-    db.from("betriebe").select("name, anschrift, telefon, email, stundensatz_cent, logo_pfad, pflichtfelder, aufbewahrung_tage").eq("id", s.betriebId).single(),
+    db.from("betriebe").select("name, anschrift, telefon, email, stundensatz_cent, logo_pfad, pflichtfelder, aufbewahrung_tage, freigabe_frist_stunden").eq("id", s.betriebId).single(),
     db.from("mitarbeiter").select("id, name, telefon, personalnummer, stundensatz_cent, aktiv").eq("betrieb_id", s.betriebId).order("aktiv", { ascending: false }).order("name"),
     db.from("materialliste").select("id, bezeichnung, einheit, preis_cent, artikelnummer").eq("betrieb_id", s.betriebId).order("bezeichnung"),
     db.from("kunden").select("id, name, baustellen(id)").eq("betrieb_id", s.betriebId).order("name"),
@@ -177,6 +178,18 @@ export default async function Einstellungen() {
       </Abschnitt>
 
       <Abschnitt
+        id="frist"
+        titel="Frist für Freigaben"
+        text="Entscheidet der Kunde nicht innerhalb dieser Zeit, steht die Zusatzarbeit auf „Keine Antwort“. Der Monteur bekommt Bescheid, nicht anzufangen, und das Büro sieht sie unter „Heute“. Der Kunde kann danach trotzdem noch freigeben."
+      >
+        <AktionFormular aktion={fristSpeichern} knopf="Speichern">
+          <Feld label="Frist (Stunden)" hinweis="0 schaltet die Frist aus. Geprüft wird jede Minute.">
+            <input name="stunden" type="number" min={0} max={168} defaultValue={b.freigabe_frist_stunden} className="eingabe max-w-40" required />
+          </Feld>
+        </AktionFormular>
+      </Abschnitt>
+
+      <Abschnitt
         id="daten"
         titel="Aufbewahrung und Löschen"
         text="Berichte, Zusatzarbeiten, Nachrichten und Fotos, die älter als die Frist sind, werden automatisch gelöscht. Welche Frist für Ihren Betrieb gilt (z. B. Aufbewahrungspflichten für Abrechnungsunterlagen), klären Sie bitte mit Steuerberatung oder Anwalt."
@@ -210,10 +223,15 @@ export default async function Einstellungen() {
         </div>
       </Abschnitt>
 
-      <Abschnitt id="ki" titel="KI-Prüfung" text="Prüft mit 30 erfundenen Testnachrichten, wie zuverlässig die Auswertung liest und ob sie Werte erfindet.">
-        <Link href="/ki-pruefung" className="knopf min-h-11 px-4">
-          Zur KI-Prüfung
-        </Link>
+      <Abschnitt id="ki" titel="Prüfungen" text="KI-Prüfung: 30 erfundene Testnachrichten, zählt Fehler und erfundene Werte. Sprachtest: echte Sprachnachrichten mit den Sprachdiensten vergleichen.">
+        <div className="flex flex-wrap gap-3">
+          <Link href="/ki-pruefung" className="knopf min-h-11 px-4">
+            Zur KI-Prüfung
+          </Link>
+          <Link href="/sprachtest" className="knopf min-h-11 px-4">
+            Zum Sprachtest
+          </Link>
+        </div>
       </Abschnitt>
     </main>
   );

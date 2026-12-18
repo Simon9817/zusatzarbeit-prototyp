@@ -78,7 +78,11 @@ async function Freigabe({ token, link }: { token: string; link: LinkZeile }) {
           text={`${letzte.name}, ${zeit(letzte.entschieden_am)}. ${
             letzte.entscheidung === "freigegeben" ? "Der Monteur wurde informiert und kann anfangen." : "Der Monteur wurde informiert und führt die Arbeit nicht aus."
           }`}
-        />
+        >
+          <a href={`/k/${token}/pdf`} className="knopf mt-3 inline-flex min-h-12" download>
+            Bestätigung als PDF herunterladen
+          </a>
+        </Ergebnis>
       ) : (
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{nachtraeglich ? "Bitte um nachträgliche Freigabe" : "Bitte um Ihre Freigabe"}</h1>

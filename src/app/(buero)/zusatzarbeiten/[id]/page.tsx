@@ -111,6 +111,11 @@ export default async function ZusatzSeite({ params }: { params: Promise<{ id: st
                     : "Noch keine Entscheidung."}</p>
             )}
             <div className="mt-4 flex flex-wrap gap-3">
+              {status !== "entwurf" && (
+                <a href={`/api/zusatzarbeiten/${id}/pdf`} className="knopf" download>
+                  Freigabe als PDF
+                </a>
+              )}
               {(status === "beim_kunden" || status === "keine_antwort") && <LinkKnopf aktion={freigabeLinkNeu.bind(null, id)} text="Neuen Freigabe-Link an Monteur schicken" />}
               {status === "beim_kunden" && (
                 <form action={keineAntwortMarkieren.bind(null, id)}>

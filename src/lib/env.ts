@@ -29,7 +29,10 @@ const EnvSchema = z.object({
   KI_MODELL: z.string().default("claude-sonnet-5-5"),
   MISTRAL_API_KEY: leerAlsUndefined,
   MISTRAL_BASE_URL: z.string().url().default("https://api.mistral.ai"),
-  SPRACH_MODELL: z.string().default("voxtral-mini-latest"),
+  SPRACH_MODELL: z.string().default("voxtral-mini-transcribe-3"),
+  DEEPGRAM_API_KEY: leerAlsUndefined,
+  DEEPGRAM_BASE_URL: z.string().url().default("https://api.eu.deepgram.com"),
+  DEEPGRAM_MODELL: z.string().default("nova-3"),
   VERARBEITUNG_SCHLUESSEL: z
     .string()
     .optional()
@@ -62,5 +65,5 @@ export function env(): Env {
 
 export function beispielModus() {
   const e = env();
-  return { ki: !e.ANTHROPIC_API_KEY, sprache: !e.MISTRAL_API_KEY };
+  return { ki: !e.ANTHROPIC_API_KEY, sprache: !e.MISTRAL_API_KEY && !e.DEEPGRAM_API_KEY };
 }

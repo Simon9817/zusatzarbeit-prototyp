@@ -9,7 +9,7 @@ Folgende Punkte muss eine Anwältin oder ein Anwalt (IT-/Datenschutzrecht, Baure
 - Wer ist Vertragspartner von Meta (wir oder der Betrieb)? Wer haftet bei Sperrung der Nummer?
 
 ## Auftragsverarbeitung
-- Verträge zur Auftragsverarbeitung (Art. 28 DSGVO) zwischen Betrieb und uns sowie mit allen Unterauftragnehmern: Supabase, Vercel, Anthropic, Mistral, Meta.
+- Verträge zur Auftragsverarbeitung (Art. 28 DSGVO) zwischen Betrieb und uns sowie mit allen Unterauftragnehmern: Supabase, Vercel, Anthropic, Mistral, Deepgram, Meta.
 - Verzeichnis der Verarbeitungstätigkeiten, technische und organisatorische Maßnahmen.
 
 ## Drittlandtransfer
@@ -34,6 +34,8 @@ Folgende Punkte muss eine Anwältin oder ein Anwalt (IT-/Datenschutzrecht, Baure
 ## Mitarbeiterdaten
 - Stunden, Uhrzeiten und Standortbezug sind Leistungs- und Verhaltensdaten (§ 26 BDSG, Art. 88 DSGVO). Zweckbindung, Löschfristen, Einsicht der Mitarbeiter.
 - Darf das Büro Sprachnachrichten der Monteure speichern und anhören?
+- Sprachtest: echte Aufnahmen gehen zur Auswertung an Mistral (Frankreich) und Deepgram (US-Firma, EU-Endpunkt). Welche Einwilligung der Sprecher braucht es, und wie lange speichern die Dienste die Aufnahmen?
+- Automatische Nachricht „Kunde hat noch nicht entschieden, bitte nicht anfangen“: Wer trägt das Risiko, wenn der Monteur trotzdem anfängt oder die Arbeit unaufschiebbar ist?
 
 ## KI-Kennzeichnung
 - EU-KI-Verordnung (Art. 50): Transparenzpflichten für Systeme, die mit Menschen interagieren. Reicht der Hinweis „Hier ist der KI-Assistent von …“ einmal pro Tag?

@@ -138,3 +138,13 @@ export async function aufbewahrungSpeichern(_v: Meldung, f: FormData): Promise<M
   const n = await aufbewahrungAnwenden(adminDb(), s.betriebId);
   return fertig(n ? `Gespeichert. ${n} ältere Einträge wurden gelöscht.` : "Gespeichert. Es gab nichts Älteres zu löschen.");
 }
+
+export async function fristSpeichern(_v: Meldung, f: FormData): Promise<Meldung> {
+  const s = await sitzung();
+  const stunden = Number(txt(f, "stunden"));
+  if (!Number.isInteger(stunden) || stunden < 0 || stunden > 168) return { fehler: "Bitte eine ganze Zahl zwischen 0 und 168 Stunden eintragen." };
+  const db = await nutzerDb();
+  const { error } = await db.from("betriebe").update({ freigabe_frist_stunden: stunden }).eq("id", s.betriebId);
+  if (error) return { fehler: "Speichern hat nicht geklappt." };
+  return fertig(stunden ? `Gespeichert. Nach ${stunden} Stunden ohne Entscheidung wird der Monteur informiert.` : "Gespeichert. Die automatische Frist ist ausgeschaltet.");
+}
